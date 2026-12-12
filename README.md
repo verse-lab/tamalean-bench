@@ -1,6 +1,6 @@
 # tamalean-bench
 
-A benchmark of Tamarin models for [Tamalean](https://github.com/ArquintL/tamalean), the
+A benchmark of Tamarin models for [Tamalean](https://github.com/verse-lab/tamalean), the
 kernel-checked reimplementation of Tamarin's constraint solving in Lean. It lives in its own
 repository so that Tamalean's CI does not run it on every push: a run here tests the Tamalean
 commit that the `tamalean` submodule pins, and bumping the submodule is how a new version enters
