@@ -1,7 +1,7 @@
 name = "tamalean-bench"
 version = "0.1.0"
 defaultTargets = ["Bench"]
-# Tamalean is written without the module system, as is this package.
+# This package is written without the module system, which Tamalean uses.
 allowNonModules = true
 
 # The prover under test, at the commit the submodule pins.  Bumping the submodule is the only

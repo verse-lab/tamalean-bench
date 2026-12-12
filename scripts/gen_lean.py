@@ -6,7 +6,7 @@ of the file, through the harness's commands (Bench/Harness.lean):
 
   import Bench.Harness
   bench_model "../../models/<id>/<file>.spthy"        -- tamarin_theory_file, timed
-  bench_certify "lemma" «Theory».Lemmas.«lemma»       -- example : … := by certify, timed
+  bench_certify "lemma" «Theory».Lemmas.«lemma»       -- a theorem by certify, timed
 
 Models of observational equivalence (diff models) are out of the Lean side's scope.  Nothing
 imports the generated modules (Bench.lean imports the harness only), so one that fails never

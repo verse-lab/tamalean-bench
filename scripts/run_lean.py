@@ -4,7 +4,8 @@
 `lake lean` loads Tamalean's precompiled engine, so `certify`'s search runs as native code (plain
 `lake env lean` would interpret it).  For each model the runner records, in
 results/tamalean/<id>.json, whether Tamalean's reader accepted the model (and its error when it
-did not), and per lemma the outcome of `certify` and its time:
+did not), and per lemma the outcome of `certify` and its time.  A lemma reuses the `[reuse]`
+lemmas Tamarin reuses in its proof (`certify with Theory.Lemmas.l.reused`):
 
 * `proved`: the lemma is proved (for an exists-trace lemma: a trace satisfies it), checked by
   Lean's kernel;
@@ -13,10 +14,19 @@ did not), and per lemma the outcome of `certify` and its time:
 * `no trace`: an exists-trace lemma is false: certify proved that no trace satisfies it;
 * `no verdict`: certify stopped without either (the first line of its report is kept);
 * `timeout`: the lemma reached its limit;
-* `rejected`: the reader rejected the model, so no lemma was stated.
+* `rejected`: the reader rejected the model, so no lemma was stated;
+* `error`: only with `--warnings-as-errors` (`-DwarningAsError=true`): the lemma's run logged a
+  warning, such as the one about a reused lemma assumed with `sorry` (the first is kept).
+
+A lemma lists under `assumes` the reused lemmas that have no proof in the run (their proof
+failed, they were stopped at the time limit, or they were not run in the lemma's process), each
+with why: the harness assumes them with `sorry`, with a warning.
 
 A lemma that runs past the lemma limit (600 s by default) is stopped and the module resumes
-after it (`-Dbench.only=…`), as long as the model limit (1800 s) allows.
+after it (`-Dbench.only=…`), as long as the model limit (1800 s) allows; the runner tells the
+resumed process which lemmas earlier processes proved, stopped or ran without a proof
+(`-Dbench.proved=…`, `-Dbench.stopped=…`, `-Dbench.failed=…`), so that it can say why it assumes
+one of them.
 
 The times are meant to be measured alone on the machine: start the runner through the build
 lock, e.g. `env LAKELOCK_EXCLUSIVE=1 zsh lakelock.sh python3 -I scripts/run_lean.py
@@ -27,6 +37,7 @@ spent waiting for the slot and loading the imports is not counted.
   python3 -I scripts/run_lean.py                    # every in-scope model
   python3 -I scripts/run_lean.py --only tamigloo/   # some
   python3 -I scripts/run_lean.py --accepted         # only models the reader accepted last time
+  python3 -I scripts/run_lean.py --warnings-as-errors  # a lemma that assumes one ends as `error`
 """
 
 import argparse
@@ -63,6 +74,31 @@ def classify_error(err):
                 r"satisfies the formula)", body):
         return "no trace", body
     return "no verdict", body
+
+
+def lemma_outcome(ev):
+    """The outcome of a lemma the harness ran, from its `lemma` line, and its message (None for
+    `proved`): `error` where its run logged a warning that `-DwarningAsError=true` made an error,
+    else what `certify` reports."""
+    if ev.get("warning_errors"):
+        first = scrub(ev["warning_errors"][0]).strip().splitlines()[0]
+        return "error", re.sub(r"^.*?:\d+:\d+:\s*error:\s*", "", first)
+    if ev["ok"]:
+        return "proved", None
+    return classify_error(ev.get("error", ""))
+
+
+# The options that tell the harness what became of a lemma of an earlier process of the model.
+EARLIER = {"proved": ("proved",), "stopped": ("timeout",),
+           "failed": ("attack found", "no trace", "no verdict", "error")}
+
+
+def earlier_options(done):
+    """The options that tell a module's process what became of the lemmas `done` (name → result
+    entry) of the model's earlier processes, so that the harness can say why it assumes one that
+    a later lemma reuses."""
+    return [f"-Dbench.{k}=" + ",".join(n for n, e in done.items() if e["outcome"] in v)
+            for k, v in EARLIER.items() if any(e["outcome"] in v for e in done.values())]
 
 
 REJECT_PATTERNS = [
@@ -120,17 +156,18 @@ LOCK = os.environ.get("BENCH_LOCK", "")  # e.g. "zsh /path/to/lakelock.sh": one 
 
 
 def run_module(module, only, limit_lemma, limit_left, log_path, events_path,
-               startup_limit=3600.0):
-    """Run `lake lean module` and follow the lines the harness appends to `events_path` (Lake
-    passes a module's output on only at its end).  The model's clock starts when the module
-    starts reading the model, so that waiting for the build lock or loading the imports is not
-    counted; reading the model counts against the model limit, each lemma against the lemma
-    limit.  Returns (events, the lemma stopped at its limit or None, the lemma (or "the reader")
-    running when the model limit was reached or None, exit code, tail of the output, wall time on
-    the model's clock)."""
+               startup_limit=3600.0, options=()):
+    """Run `lake lean module` (with Lean's `options`, `-Dname=value` each) and follow the lines
+    the harness appends to `events_path` (Lake passes a module's output on only at its end).  The
+    model's clock starts when the module starts reading the model, so that waiting for the build
+    lock or loading the imports is not counted; reading the model counts against the model
+    limit, each lemma against the lemma limit.  Returns (events, the lemma stopped at its limit or
+    None, the lemma (or "the reader") running when the model limit was reached or None, exit
+    code, tail of the output, wall time on the model's clock)."""
     cmd = [LAKE, "lean", str(module.relative_to(benchlib.ROOT))]
-    if only is not None:
-        cmd += ["--", f"-Dbench.only={','.join(only)}"]
+    options = ([f"-Dbench.only={','.join(only)}"] if only is not None else []) + list(options)
+    if options:
+        cmd += ["--"] + options
     if LOCK:
         cmd = shlex.split(LOCK) + cmd
     if events_path.exists():
@@ -202,7 +239,7 @@ def run_model(s, x, a, host):
     if log_path.exists():
         log_path.unlink()
     result = {"id": mid, "tool": "tamalean", "setting": "no guidance",
-              "tactic": "certify (the model's default sources)",
+              "tactic": "certify with the lemmas Tamarin reuses (the model's default sources)",
               "tamalean_commit": a.commit, "lean_toolchain": a.toolchain,
               "host": host, "date": dt.date.today().isoformat(),
               "measured_alone": a.measured_alone,
@@ -218,7 +255,8 @@ def run_model(s, x, a, host):
         if not first and not remaining:
             break
         events, stopped, model_cut, rc, tail, wall = run_module(
-            module, only, a.lemma_limit, budget, log_path, events_path)
+            module, only, a.lemma_limit, budget, log_path, events_path,
+            options=earlier_options(done) + a.lean_options)
         budget -= wall
         total += wall
         for ev in events:
@@ -232,12 +270,14 @@ def run_model(s, x, a, host):
                 if ev.get("missing"):
                     e["outcome"] = "rejected" if not result["reader"].get("ok", True) else "no statement"
                     e["message"] = ev.get("error", "")
-                elif ev["ok"]:
-                    e["outcome"] = "proved"
                 else:
-                    e["outcome"], e["message"] = classify_error(ev.get("error", ""))
+                    e["outcome"], message = lemma_outcome(ev)
+                    if message is not None:
+                        e["message"] = message
                 if ev.get("info"):
                     e["info"] = [i.splitlines()[0][:300] for i in ev["info"]]
+                if "assumes" in ev:
+                    e["assumes"] = ev["assumes"]
                 done[ev["name"]] = e
         if first and not result["reader"]:
             # the module stopped before the reader reported: a build or import failure
@@ -302,9 +342,10 @@ def retime_model(s, x, a):
     events_path = logdir / (benchlib.id_to_filename(mid) + ".retime.events")
     if log_path.exists():
         log_path.unlink()
-    events, stopped, model_cut, rc, tail, wall = run_module(
-        module, names or ["-"], a.lemma_limit, a.model_limit, log_path, events_path)
     by = {l["name"]: l for l in r["lemmas"]}
+    events, stopped, model_cut, rc, tail, wall = run_module(
+        module, names or ["-"], a.lemma_limit, a.model_limit, log_path, events_path,
+        options=earlier_options({n: l for n, l in by.items() if n not in names}) + a.lean_options)
     for ev in events:
         if ev["kind"] == "reader" and ev.get("ok"):
             r["reader"]["ms"] = ev["ms"]
@@ -312,11 +353,13 @@ def retime_model(s, x, a):
         elif ev["kind"] == "lemma" and ev["name"] in by and not ev.get("missing"):
             l = by[ev["name"]]
             l["ms"] = ev["ms"]
-            if ev["ok"]:
-                l["outcome"] = "proved"
+            l["outcome"], message = lemma_outcome(ev)
+            if message is None:
                 l.pop("message", None)
             else:
-                l["outcome"], l["message"] = classify_error(ev.get("error", ""))
+                l["message"] = message
+            if "assumes" in ev:
+                l["assumes"] = ev["assumes"]
             l["measured_alone"] = a.measured_alone
     if stopped and stopped in by:
         by[stopped].update(outcome="timeout", ms=int(a.lemma_limit * 1000),
@@ -370,6 +413,10 @@ def main():
     ap.add_argument("--reclassify", action="store_true",
                     help="recompute the outcomes and rejection reasons of the results from their "
                          "stored messages, and run nothing")
+    ap.add_argument("--warnings-as-errors", action="store_true",
+                    help="run the modules with -DwarningAsError=true: a lemma whose run logs a "
+                         "warning, such as the one about a reused lemma assumed with `sorry`, "
+                         "ends as `error`")
     ap.add_argument("--shard", help="I/N: run only the I-th of N equal shares of the models (CI)")
     ap.add_argument("--total-limit", type=float,
                     help="stop starting models after this many seconds (CI); the rest are skipped")
@@ -380,6 +427,7 @@ def main():
     a.commit = subprocess.run(["git", "-C", str(benchlib.ROOT / "tamalean"), "rev-parse", "HEAD"],
                               capture_output=True, text=True).stdout.strip()
     a.toolchain = (benchlib.ROOT / "lean-toolchain").read_text().strip()
+    a.lean_options = ["-DwarningAsError=true"] if a.warnings_as_errors else []
     gen_lean.generate()
     if not a.no_build:
         b = subprocess.run((shlex.split(LOCK) if LOCK else []) + [LAKE, "build", "Bench.Harness"],

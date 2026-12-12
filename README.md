@@ -25,7 +25,11 @@ the benchmark.
   `scripts/fetch_models.py` fetches its files into `cache/<id>/`.
 - `Bench/<id>.lean` is the Lean side of one model: the model read by Tamalean's `.spthy` reader
   and one `certify` per lemma, generated from the manifest. `Bench/Harness.lean` has the commands
-  these modules use; `Bench.lean` imports only the harness.
+  these modules use; `Bench.lean` imports only the harness. A lemma reuses the `[reuse]` lemmas
+  that Tamarin reuses in its proof, through `certify with Theory.Lemmas.l.reused`; a reused lemma
+  that has no proof in the run (its proof failed, it was stopped at the time limit, or it was not
+  run in the lemma's process) is assumed with `sorry`, with a warning, and listed under
+  `assumes`.
 - `results/tamarin/<id>.json` and `results/tamalean/<id>.json` are each tool's committed results
   per model; `results/summary.md` sums them up; `results/tamarin/long-runs.txt` lists the lemmas
   and models that reached a limit here, for a run with more time or memory;
@@ -50,7 +54,8 @@ belongs to (its `setting` field), and results are compared only within one setti
    This measures checking, not search.
 
 Tamarin runs each model with the flags and the oracle its authors give, so a model with an oracle
-belongs to the second setting. The Lean side runs bare `certify`, the first setting.
+belongs to the second setting. The Lean side runs `certify` with the lemmas Tamarin reuses, the
+first setting.
 
 ## The scripts
 
@@ -64,7 +69,7 @@ directory. Each prints its options with `--help`.
 | `scripts/run_tamarin.py` | Runs Tamarin on each model, one lemma at a time (`--prove=<lemma>`), in the model's directory, with the model's flags and oracle, `+RTS -N4 -M8G -RTS`, a limit per lemma (600 s) and per model (1800 s); writes `results/tamarin/<id>.json`, the proofs under `proofs/<id>/` and their backup, `long-runs.txt` and `progress.txt`. `--plan` prints the order: the papers run first, one model from every directory of Tamarin's examples, then the rest. |
 | `scripts/extract_proofs.py` | Reads Tamarin's proof scripts into a JSON tree per lemma (`proofs/<id>/<lemma>.json`) and adds each proof's size, depth, leaves and `solve` steps by goal kind to `results/tamarin/<id>.json`. With a file argument it prints the trees of that file. |
 | `scripts/gen_lean.py` | Writes `Bench/<id>.lean` for every model of trace properties; `--check` reports stale modules. |
-| `scripts/run_lean.py` | Runs each `Bench/<id>.lean` with `lake lean`, which loads Tamalean's precompiled engine, and writes `results/tamalean/<id>.json`: whether the reader accepted the model (or why not), and per lemma `proved`, `attack found`, `no trace`, `no verdict` (with the first line of `certify`'s report) or `timeout`, with its time, within a limit per lemma (600 s) and per model (1800 s). `--reader-only` only reads the models; `--accepted` runs the models the reader accepted; `--retime --measured-alone`, started with the machine to itself, times again the lemmas that ended with a verdict. |
+| `scripts/run_lean.py` | Runs each `Bench/<id>.lean` with `lake lean`, which loads Tamalean's precompiled engine, and writes `results/tamalean/<id>.json`: whether the reader accepted the model (or why not), and per lemma `proved`, `attack found`, `no trace`, `no verdict` (with the first line of `certify`'s report) or `timeout`, with its time and the reused lemmas it assumed (`assumes`), within a limit per lemma (600 s) and per model (1800 s). `--warnings-as-errors` runs Lean with `-DwarningAsError=true`, under which a lemma that assumes one ends as `error`. `--reader-only` only reads the models; `--accepted` runs the models the reader accepted; `--retime --measured-alone`, started with the machine to itself, times again the lemmas that ended with a verdict. |
 | `scripts/summarize.py` | Writes `results/summary.md`: both tools' outcomes per source and overall, the reasons for the reader's rejections, and a table per lemma for the papers run first. |
 | `scripts/validate.py` | Checks the manifest, the copies under `models/` and every `SOURCE.txt` against each other. |
 | `scripts/refresh.py` | Brings the derived files up to date with the results (the proofs' counts, Tamarin's warnings, the Lean outcomes, every `SOURCE.txt`, `results/summary.md`) and validates them; run it before committing results. |
