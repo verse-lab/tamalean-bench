@@ -45,6 +45,10 @@ Each model runs once, as Tamarin runs it (the setting "the model's guidance", th
 runner first writes the model's module (scripts/gen_lean.py), with fuel 1000, so that the time
 limit is the bound.  A model where some lemma's guidance has no port is not run; its result says
 `skipped`, with those lemmas (`unported`).
+
+Every result records the code it was measured with: `tamalean_commit` and `bench_commit` (full
+shas), `tamalean_dirty` and `bench_dirty` (whether the worktree had changes; results/ left out),
+and the Lean toolchain.
 """
 
 import argparse
@@ -267,8 +271,8 @@ def run_model(s, x, a, host):
     module = gen_lean.module_path(mid)
     thy, plan, info, g = gen_lean.plan(s, x)
     base = {"id": mid, "tool": "tamalean", "setting": SETTING, "guidance": g,
-            "guidance_kinds": info["kinds"], "tamalean_commit": a.commit,
-            "lean_toolchain": a.toolchain, "host": host, "date": dt.date.today().isoformat()}
+            "guidance_kinds": info["kinds"], **a.provenance, "lean_toolchain": a.toolchain,
+            "host": host, "date": dt.date.today().isoformat()}
     if g == "not ported":
         # some lemma's guidance has no port: the model is skipped, not even read
         unported = [{"name": l["name"], "tamarin_ranking": l["tamarin_ranking"],
@@ -462,6 +466,7 @@ def retime_model(s, x, a):
         l.get("measured_alone") for l in r["lemmas"]
         if l["outcome"] in ("proved", "attack found", "no trace"))
     r["retimed"] = dt.date.today().isoformat()
+    r["retimed_with"] = a.provenance
     benchlib.write_json(benchlib.results_path("tamalean", mid), r)
     print(f"[{dt.datetime.now().strftime('%H:%M:%S')}] {mid}: retimed {len(names)} lemmas "
           f"({wall:.1f} s)", flush=True)
@@ -518,8 +523,7 @@ def main():
     if a.reclassify:
         reclassify()
         return
-    a.commit = subprocess.run(["git", "-C", str(benchlib.ROOT / "tamalean"), "rev-parse", "HEAD"],
-                              capture_output=True, text=True).stdout.strip()
+    a.provenance = benchlib.run_provenance()
     a.toolchain = (benchlib.ROOT / "lean-toolchain").read_text().strip()
     gen_lean.generate()
     if not a.no_build:

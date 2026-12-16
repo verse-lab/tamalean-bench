@@ -86,6 +86,12 @@ and counts the models by its kinds.
   `skipped`, with those lemmas (`unported`). The summary leaves skipped models out of every count
   and table, Tamarin's too, and lists them apart.
 
+**What a result records.** The code it was measured with: the benchmark's commit (`bench_commit`,
+which fixes the generator, the harness and the manifest) and whether its worktree had changes
+outside `results/` (`bench_dirty`); for Tamalean also the submodule's commit and changes
+(`tamalean_commit`, `tamalean_dirty`) and the Lean toolchain; for Tamarin, its version and
+Maude's. A new result replaces the model's file.
+
 Results of the old settings (`no guidance`, `a ranking`) stay in `results/` until a new run
 replaces them; the summary marks them as old.
 
@@ -181,9 +187,9 @@ directory. Each prints its options with `--help`.
 | `scripts/extract_proofs.py` | Reads Tamarin's proof scripts into a JSON tree per lemma (`proofs/<id>/<lemma>.json`) and adds each proof's size, depth, leaves and `solve` steps by goal kind to `results/tamarin/<id>.json`. With a file argument it prints the trees of that file. |
 | `scripts/guidance.py` | Reads the guidance each model gives Tamarin's search, lemma by lemma, and whether Tamalean has a port of it; by default, counts the trace-mode models by guidance (`none`, `ported`, or `not ported`: skipped) and kind (`--list` lists them). |
 | `scripts/gen_lean.py` | Writes `Bench/<id>.lean` (not committed) for every model of trace properties whose file is there: the model read by `tamarin_theory_file`, the port of each lemma's ranking where there is one (a `DefaultHeuristic` instance), and `certify_theory` with fuel 1000; a model where some lemma's guidance has no port is skipped and gets no module. `--auto-sources` first has Tamarin (with Maude) write `Bench/<id>.spthy` for each model it runs with `--auto-sources`, which `guidance.py` and `summarize.py` read too. `--check` reports stale modules. |
-| `scripts/run_lean.py` | Generates the modules (`gen_lean.py`), then runs each `Bench/<id>.lean` with `lake lean`, which loads Tamalean's precompiled engine, and writes `results/tamalean/<id>.json` from the lines `tamalean.timing` writes to `runs/lean/<id>.timing.jsonl`: whether the reader accepted the model (or why not), the table the `[sources]` lemmas refine (`sources`), and per lemma its guidance (`none` or `ported`) and `proved`, `attack found`, `no trace`, `no verdict` (with the first line of `certify`'s report) or `timeout`, with its time, within a limit per lemma (600 s) and per model (1800 s). A lemma stopped at its limit is followed by a new process for the lemmas after it (`bench_certify_theory … except` the lemmas already run). A model where some lemma's guidance has no port is not run; its result says `skipped`. `--reader-only` only reads the models; `--accepted` runs the models the reader accepted; `--retime --measured-alone`, started with the machine to itself, times again the lemmas that ended with a verdict; `--quick` runs only the quick set, and `--out DIR` writes the results to `DIR/<id>.json` instead of `results/tamalean/`. |
+| `scripts/run_lean.py` | Generates the modules (`gen_lean.py`), then runs each `Bench/<id>.lean` with `lake lean`, which loads Tamalean's precompiled engine, and writes `results/tamalean/<id>.json` from the lines `tamalean.timing` writes to `runs/lean/<id>.timing.jsonl`: whether the reader accepted the model (or why not), the commits it was measured with, the table the `[sources]` lemmas refine (`sources`), and per lemma its guidance (`none` or `ported`) and `proved`, `attack found`, `no trace`, `no verdict` (with the first line of `certify`'s report) or `timeout`, with its time, within a limit per lemma (600 s) and per model (1800 s). A lemma stopped at its limit is followed by a new process for the lemmas after it (`bench_certify_theory … except` the lemmas already run). A model where some lemma's guidance has no port is not run; its result says `skipped`. `--reader-only` only reads the models; `--accepted` runs the models the reader accepted; `--retime --measured-alone`, started with the machine to itself, times again the lemmas that ended with a verdict; `--quick` runs only the quick set, and `--out DIR` writes the results to `DIR/<id>.json` instead of `results/tamalean/`. |
 | `scripts/quick_set.py` | The quick set CI runs on every push (`models/quick-set.txt`): `--check DIR` compares a quick run's results with the committed ones and fails on a lost verdict, `--ids` prints it. |
-| `scripts/summarize.py` | Writes `results/summary.md`: both tools' outcomes per source and overall, the reasons for the reader's rejections, and a table per lemma for the papers run first, all without the skipped models; and the list of the skipped models, with the guidance that has no port. |
+| `scripts/summarize.py` | Writes `results/summary.md`: the Tamalean commits of the results, both tools' outcomes per source and overall, the reasons for the reader's rejections, and a table per lemma for the papers run first, all without the skipped models; and the list of the skipped models, with the guidance that has no port. |
 | `scripts/validate.py` | Checks the manifest, the copies under `models/` and every `SOURCE.txt` against each other. |
 | `scripts/refresh.py` | Brings the derived files up to date with the results (the proofs' counts, Tamarin's warnings, the Lean outcomes, every `SOURCE.txt`, `results/summary.md`) and validates them; run it before committing results. |
 | `scripts/curate_manifest.py` | Adds the id, the files with their sha256 and the Tamarin flags to new models of the manifest. |
@@ -275,7 +281,7 @@ Both scheduled workflows can also be started by hand, and run only in
    above.
 2. **Lean side** (`lean`), in four shards: fetches the models that may not be redistributed,
    downloads `bench-modules`, and runs `scripts/run_lean.py` on its share, which generates the
-   modules first and records in each result the commit it was measured with, with 300 s per
+   modules first and records in each result the commits it was measured with, with 300 s per
    lemma and 900 s per model, and uploads its results.
 3. **Summary** (`summary`): fetches the models that may not be redistributed, downloads
    `bench-modules`, merges the shards, runs `scripts/summarize.py`, and uploads `results/` as the
