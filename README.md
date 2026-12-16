@@ -79,9 +79,6 @@ yet. `scripts/guidance.py` reads it and counts the models by its kinds.
   `skipped`, with those lemmas (`unported`). The summary leaves skipped models out of every count
   and table, Tamarin's too, and lists them apart.
 
-**A finished proof.** A separate measure: Tamarin's saved proof replayed by Tamalean and checked
-by Lean's kernel, which measures checking, not search. No script runs it yet.
-
 Results of the old settings (`no guidance`, `a ranking`) stay in `results/` until a new run
 replaces them; the summary marks them as old.
 
