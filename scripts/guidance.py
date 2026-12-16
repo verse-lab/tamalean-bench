@@ -154,7 +154,7 @@ def read(text, args=()):
     marks = [(m.start(), m.group(1)) for m in MARK_RE.finditer(t)]
     # `--auto-sources` (on the command line, or in a `configuration:` block, which Tamarin honours
     # too): Tamarin generates a sources lemma, `AUTO_typing`, and refines the sources of every
-    # lemma with it; Tamalean has no counterpart, so it is guidance without a port for every lemma
+    # lemma with it
     auto = "--auto-sources" in args or bool(CONFIG_AUTO_RE.search(t))
     kinds = {AUTO_SOURCES} if auto else set()
     # where no lemma is read (accountability lemmas, processes), the theory's ranking still counts
