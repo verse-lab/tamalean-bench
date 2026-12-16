@@ -2,41 +2,41 @@
   "id": "tamarin/loops/Minimal_Typing_Example",
   "tool": "tamalean",
   "setting": "no guidance",
-  "tactic": "certify (the model's default sources)",
-  "tamalean_commit": "7e8e63f23cef2427c1bef6a241adb67ce375c9a2",
-  "lean_toolchain": "leanprover/lean4:v4.35.0",
-  "host": "Apple M4 Pro, 14 cores, 24 GB, macOS 27.0.1",
-  "date": "2026-10-20",
-  "measured_alone": true,
+  "tactic": "certify with the lemmas Tamarin reuses (the model's default sources)",
+  "tamalean_commit": "88b785f96ab3eb9404384f6fc1b1a4bd04c4c691",
+  "lean_toolchain": "leanprover/lean4:v4.37.0-rc2",
+  "host": "x86_64, 4 cores, Linux",
+  "date": "2026-12-16",
+  "measured_alone": false,
   "limits": {
     "lemma_s": 600,
-    "model_s": 1800
+    "model_s": 1200
   },
   "reader": {
-    "ok": true,
-    "ms": 2998,
-    "measured_alone": true
+    "ok": false,
+    "ms": 1,
+    "error": "Bench/tamarin/loops/Minimal_Typing_Example.lean:12:0: error: ../../../models/tamarin/loops/Minimal_Typing_Example/Minimal_Typing_Example.spthy: tamarin_theory_file: a lemma mentions the attacker's facts `KU` or `KD`, which Tamarin evaluates over its normal dependency graphs, and no clause of the command names it:\n  ../../../models/tamarin/loops/Minimal_Typing_Example/Minimal_Typing_Example.spthy:65:7: `sources_assertion`\nThe reader states no lemma on `KU` or `KD` against the textbook attacker.  `restating_non_redundant [l]` states `l` over the model's non-redundant traces (its built-in criteria), Tamarin's reading of `KU`; `restating [l]` states it over every trace of the registry's attacker, redundant ones included.\n\nHint: name it in a clause:\n  [apply] tamarin_theory_file \"../../../models/tamarin/loops/Minimal_Typing_Example/Minimal_Typing_Example.spthy\" restating_non_redundant [sources_assertion]  -- over the model's non-redundant traces (its built-in criteria), Tamarin's reading of `KU`\n  [apply] tamarin_theory_file \"../../../models/tamarin/loops/Minimal_Typing_Example/Minimal_Typing_Example.spthy\" restating [sources_assertion]  -- over every trace of the registry's attacker, redundant ones included\n",
+    "reason": "frontend: a lemma mentions the attacker's facts `…` or `…`, which Tamarin evaluates over its normal dependency graphs, and no clau"
   },
   "lemmas": [
     {
       "name": "sources_assertion",
-      "ms": 1,
-      "outcome": "no verdict",
-      "message": "certify: this lemma is stated against the full attacker, which also applies destructors (`registry.withDestructorConstructions`), and the bridge to the registry's attacker, where `certify` works, does not apply to it: its formula mentions `KU`."
+      "ms": 0,
+      "outcome": "rejected",
+      "message": "no statement Minimal_Typing_Example.Lemmas.sources_assertion: the reader did not generate it"
     },
     {
       "name": "Responder_secrecy",
-      "ms": 55583,
-      "outcome": "no verdict",
-      "message": "certify: out of fuel: this path used up the fuel bound of 26 proof steps; the search's next move there: the chain (#150, 0) ~~> (#147, 0) ends there, or takes a deconstruction step"
+      "ms": 0,
+      "outcome": "rejected",
+      "message": "no statement Minimal_Typing_Example.Lemmas.Responder_secrecy: the reader did not generate it"
     },
     {
       "name": "Public_part_public",
-      "ms": 538,
-      "outcome": "proved",
-      "measured_alone": true
+      "ms": 0,
+      "outcome": "rejected",
+      "message": "no statement Minimal_Typing_Example.Lemmas.Public_part_public: the reader did not generate it"
     }
   ],
-  "total_wall_s": 59.61,
-  "retimed": "2026-10-20"
+  "total_wall_s": 0.0
 }
