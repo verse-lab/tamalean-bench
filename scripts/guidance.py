@@ -183,12 +183,14 @@ def kinds_of(ranking, marks):
 
 
 def main():
-    """Count the models of the Lean side by guidance; with --list, list them."""
+    """Count the trace-mode models by guidance; with --list, list them.  Tamalean runs only
+    trace-mode models, not the diff-equivalence ones."""
     import argparse
     import collections
     ap = argparse.ArgumentParser(description=main.__doc__)
     ap.add_argument("--list", action="store_true")
-    ap.add_argument("--all", action="store_true", help="every model, not only the Lean side's")
+    ap.add_argument("--all", action="store_true",
+                    help="also the diff-equivalence models, not only the trace-mode ones")
     a = ap.parse_args()
     m = benchlib.load_manifest()
     by = collections.defaultdict(list)
