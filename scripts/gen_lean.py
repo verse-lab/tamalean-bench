@@ -27,46 +27,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script's dir out
 import benchlib  # noqa: E402
+import guidance  # noqa: E402
 
 
-def strip_comments(text):
-    """The text without `//` and (nested) `/* */` comments; strings are kept as they are."""
-    out, i, n, depth, in_str = [], 0, len(text), 0, False
-    while i < n:
-        c = text[i]
-        two = text[i:i + 2]
-        if depth:
-            if two == "/*":
-                depth += 1
-                i += 2
-            elif two == "*/":
-                depth -= 1
-                i += 2
-            else:
-                if c == "\n":
-                    out.append(c)
-                i += 1
-            continue
-        if in_str:
-            out.append(c)
-            if c == '"':
-                in_str = False
-            i += 1
-            continue
-        if c == '"':
-            in_str = True
-            out.append(c)
-            i += 1
-        elif two == "/*":
-            depth = 1
-            i += 2
-        elif two == "//":
-            j = text.find("\n", i)
-            i = n if j < 0 else j
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
+strip_comments = guidance.strip_comments
 
 
 THEORY_RE = re.compile(r"\btheory\s+([A-Za-z0-9_]+)")
