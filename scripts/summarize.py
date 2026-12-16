@@ -16,6 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script's dir out
 import benchlib  # noqa: E402
+import gen_lean  # noqa: E402
 import guidance  # noqa: E402
 import run_tamarin  # noqa: E402
 
@@ -56,6 +57,28 @@ def exclusion(s, x):
     lem = {l["name"]: l.get("guidance_kinds", []) for l in q.get("unported", [])} or \
         {l["name"]: l.get("guidance_kinds", []) for l in q.get("lemmas", []) if l.get("excluded")}
     return True, lem or {"": q.get("guidance_kinds", [])}
+
+
+def reuse_note(s, x, q):
+    """The note on a model where a `proved` lemma reuses (`gen_lean.reused_lists`) a lemma that
+    failed (any other outcome), or None: each failed lemma, its outcome, and the proved lemmas
+    that reuse it."""
+    if not q or not (q.get("reader") or {}).get("ok") or not benchlib.model_path(s, x).exists():
+        return None
+    _, plan, _, _ = gen_lean.plan(s, x)
+    lists = gen_lean.reused_lists(plan)
+    outcome = {l["name"]: l.get("outcome") for l in q.get("lemmas", [])}
+    rests = {}
+    for n, used in lists.items():
+        if outcome.get(n) != "proved":
+            continue
+        for f in used:
+            if outcome.get(f) != "proved":
+                rests.setdefault(f, []).append(n)
+    parts = [f"proved assuming the failed `{f}` ({outcome.get(f) or 'left out'}): "
+             + ", ".join(f"`{n}`" for n in rests[f])
+             for f in (l["name"] for l in plan) if f in rests]
+    return "; ".join(parts) or None
 
 
 def main():
@@ -228,6 +251,19 @@ def main():
         lines += table(["model", "lemma", "Tamarin", "steps", "Tamarin s", "Tamalean",
                         "Tamalean s", "Tamalean's guidance"], rows)
         lines.append("")
+    lines += ["## Proved assuming a failed `[reuse]` lemma", "",
+              "As in Tamarin, a lemma reuses the `[reuse]` lemmas before it whatever became of "
+              "their proofs (a failed proof is a theorem declared with `sorry`).  One note per "
+              "model where a `proved` lemma reuses one that failed (any other outcome).", ""]
+    rows = []
+    for s_, x_ in benchlib.iter_models(m):
+        if excl[x_["id"]][0] or not benchlib.lean_in_scope(x_):
+            continue
+        note = reuse_note(s_, x_, benchlib.load_result("tamalean", x_["id"]))
+        if note:
+            rows.append([x_["id"], note])
+    lines += table(["model", "note"], rows) if rows else ["None."]
+    lines.append("")
     lines += ["## Skipped: " + guidance.SKIPPED, "",
               "Tamarin ranks some lemma of these models with guidance that Tamalean has no port "
               "of (an oracle, a tactic, a built-in ranking other than `s`, `[+]`/`[-]` marks "
