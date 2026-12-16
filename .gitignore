@@ -13,5 +13,6 @@ __pycache__/
 # first): a function of the manifest and the model files.  The hand-written ones stay tracked.
 /Bench/*
 !/Bench/Harness.lean
+!/Bench/Guidance.lean
 # The quick set's results (scripts/run_lean.py --quick --out quick-results; CI's artifact).
 /quick-results/

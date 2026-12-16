@@ -5,10 +5,11 @@ import Tamalean.Theories
 # The benchmark's harness
 
 The modules `scripts/gen_lean.py` generates, one per model, are plain Tamalean: the model read by
-`tamarin_theory_file`, and its lemmas proved by `certify_theory NAME 1000`, as
-`tamarin-prover --prove` proves the file, with `tamalean.timing`'s line per command, which
-`scripts/run_lean.py` reads.  This file adds the one command they need that Tamalean does not
-have.
+`tamarin_theory_file`; where the model gives Tamarin's search guidance that the benchmark has
+ported, a `DefaultHeuristic` instance with that port (`Bench/Guidance.lean`); and its lemmas
+proved by `certify_theory NAME 1000`, as `tamarin-prover --prove` proves the file, with
+`tamalean.timing`'s line per command, which `scripts/run_lean.py` reads.  This file adds the one
+command they need that Tamalean does not have.
 
 `bench_certify_theory NAME 1000 except [l, …]` elaborates what `certify_theory NAME 1000`
 elaborates (Tamalean's own list of commands, `certifyTheoryCommands`), but proves no lemma of the

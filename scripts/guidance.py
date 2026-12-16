@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The guidance a model gives Tamarin's proof search.
+"""The guidance a model gives Tamarin's proof search, and whether Tamalean has a port of it.
 
-Tamarin's autoprover ranks the goals of a lemma (`selectHeuristic`,
-lib/theory/src/Theory/Proof.hs; `getProofContext`, lib/theory/src/ClosedTheory.hs) by the first
-of:
+The benchmark runs each model once, with the guidance the model gives (see the README).  Tamarin's
+autoprover ranks the goals of a lemma (`selectHeuristic`, lib/theory/src/Theory/Proof.hs;
+`getProofContext`, lib/theory/src/ClosedTheory.hs) by the first of:
 
 1. the command line's `--heuristic=…` (the model's `tamarin_args`), which overrides the rest;
 2. the lemma's first `heuristic=…` attribute;
@@ -28,6 +28,10 @@ So a model gives guidance where some lemma is ranked by anything other than `s`,
 * `tactic`: a ranking `{name}`;
 * `built-in ranking`: any other letters than `s` (`S`, `p`, `C`, `sC`, …);
 * `[+]/[-] marks`.
+
+A port is Tamalean code next to the model: `marks.lean` for `s` with `[+]` premises, `X.lean` for
+`o` with the oracle `X` (or `X.py`).  Each lemma is `none`, `ported` or `not ported`
+(`lemma_guidance`); a model with a `not ported` lemma is skipped on the Lean side (`describe`).
 """
 
 import os
@@ -37,6 +41,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script's dir out
 import benchlib  # noqa: E402
 
+# why a model is skipped on the Lean side (`describe`'s label `not ported`)
+SKIPPED = "Tamarin guidance without a Tamalean port"
 AUTO_SOURCES = "Tamarin's generated sources lemma (--auto-sources)"
 KINDS = ["oracle", "tactic", "built-in ranking", "[+]/[-] marks", AUTO_SOURCES]
 CONFIG_AUTO_RE = re.compile(r'(?m)^\s*configuration\s*:\s*"[^"]*--auto-sources')
@@ -166,6 +172,17 @@ def read(text, args=()):
             "kinds": [k for k in KINDS if k in kinds]}
 
 
+def oracle_file(ranking):
+    """The file of an oracle ranking `o "./X.py"`, `o "X"`, or `o` (Tamarin's default name is
+    `<model>.oracle` or `oracle`), as written; None where there is no path."""
+    m = re.search(r'"([^"]*)"', ranking)
+    return m.group(1) if m else None
+
+
+def lean_component(c):
+    return c if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", c) else "«" + c + "»"
+
+
 def kinds_of(ranking, marks):
     """The kinds of guidance a lemma ranked by `ranking` gets, in a model with `marks` marks."""
     ls = letters(ranking)
@@ -180,6 +197,62 @@ def kinds_of(ranking, marks):
     if marks and any(x not in ("o", "c", "C") for x in ls):
         k.add("[+]/[-] marks")
     return [x for x in KINDS if x in k]
+
+
+def lemma_guidance(model_id, model_path, info, lem):
+    """How Tamalean ranks the lemma `lem`: `{"guidance": "none" | "ported" | "not ported",
+    "kinds", "ranking", "ranked_by": a Lean `Heuristic` with `REG` for the registry, "import"}`.
+
+    * `s` in a model without marks: `none`;
+    * `s` in a model with marks: `ported` where `marks.lean` exists;
+    * `o` with an oracle `X` whose port `X.lean` exists: `ported`;
+    * anything else, and every lemma under `--auto-sources`: `not ported`."""
+    d = model_path.parent
+    base = [lean_component(c) for c in model_id.split("/")]
+    ns = "Bench.Guidance." + "«" + model_id + "»"
+    r = info["lemmas"][lem]
+    ls = letters(r)
+    ks = kinds_of(r, info["marks"])
+    out = {"guidance": "not ported", "kinds": ks, "ranking": None, "ranked_by": None,
+           "import": None}
+    if info.get("auto_sources") is True:
+        out["kinds"] = [k for k in KINDS if k in set(ks) | {AUTO_SOURCES}]
+        return out
+    if ls == ["s"]:
+        if not info["marks"]:
+            out.update(guidance="none", ranking="Tamalean's default (Tamarin's s)")
+        elif (d / "marks.lean").exists():
+            out.update(guidance="ported", ranking="s with the model's [+] premises",
+                       ranked_by=f'{ns}.smart REG', **{"import": ".".join(base + ["marks"])})
+    elif ls == ["o"]:
+        f = oracle_file(r)
+        if f:
+            stem = os.path.basename(f)
+            stem = stem[:-3] if stem.endswith(".py") else stem
+            if not os.path.dirname(f.lstrip("./")) and (d / (stem + ".lean")).exists():
+                out.update(guidance="ported", ranking=f"O with the port of {os.path.basename(f)}",
+                           ranked_by=f'{ns}.oracle REG',
+                           **{"import": ".".join(base + [lean_component(stem)])})
+    return out
+
+
+def describe(model_id, model_path, args):
+    """`read`'s result, each lemma's `lemma_guidance`, and the model's label: `none`, `ported`,
+    or `not ported` (skipped: some lemma's guidance has no port, or the theory has guidance and no
+    lemma)."""
+    text = model_path.read_text(encoding="utf-8", errors="replace")
+    info = read(text, args)
+    per = {lem: lemma_guidance(model_id, model_path, info, lem) for lem in info["lemmas"]}
+    gs = {g["guidance"] for g in per.values()}
+    if not per:
+        label = "not ported" if info["kinds"] else "none"
+    elif "not ported" in gs:
+        label = "not ported"
+    elif "ported" in gs:
+        label = "ported"
+    else:
+        label = "none"
+    return info, per, label
 
 
 def main():
@@ -208,8 +281,10 @@ def main():
                                            for c in ls)
             by[("not fetched (from the manifest; marks unknown)",) + tuple(ks)].append(x["id"])
             continue
-        info = read(p.read_text(encoding="utf-8", errors="replace"), x.get("tamarin_args", []))
-        by[("guidance" if info["kinds"] else "none",) + tuple(info["kinds"])].append(x["id"])
+        info, per, g = describe(x["id"], p, x.get("tamarin_args", []))
+        excl = sorted({k for q in per.values() if q["guidance"] == "not ported" for k in q["kinds"]}
+                      or (info["kinds"] if g == "not ported" else []))
+        by[(g,) + tuple(excl or info["kinds"])].append(x["id"])
     for k, ids in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0])):
         print(f"{len(ids):4}  {k[0]}: {', '.join(k[1:]) or '-'}")
         if a.list:

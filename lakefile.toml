@@ -1,6 +1,6 @@
 name = "tamalean-bench"
 version = "0.1.0"
-defaultTargets = ["Bench"]
+defaultTargets = ["Bench", "Guidance"]
 # This package is written without the module system, which Tamalean uses.
 allowNonModules = true
 
@@ -13,3 +13,12 @@ path = "tamalean"
 # One module per benchmark model, generated from `models/manifest.toml` (`scripts/gen_lean.py`).
 [[lean_lib]]
 name = "Bench"
+
+# The ports of the models' guidance, next to each model (`oracle.lean`, `marks.lean`).
+[[lean_lib]]
+name = "Guidance"
+srcDir = "models"
+roots = [
+  "diodon.«ssm-agent».model.«protocol-model».oracle",
+  "diodon.«ssm-agent».model.«protocol-model».marks",
+]
