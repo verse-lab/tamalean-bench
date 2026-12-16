@@ -38,6 +38,8 @@ spent waiting for the slot and loading the imports is not counted.
   python3 -I scripts/run_lean.py --only tamigloo/   # some
   python3 -I scripts/run_lean.py --accepted         # only models the reader accepted last time
   python3 -I scripts/run_lean.py --warnings-as-errors  # a lemma that assumes one ends as `error`
+  python3 -I scripts/run_lean.py --quick --out quick-results   # the quick set (CI), apart from
+  python3 -I scripts/quick_set.py --check quick-results        # results/, then its check
 """
 
 import argparse
@@ -225,6 +227,13 @@ def run_module(module, only, limit_lemma, limit_left, log_path, events_path,
     return events, stopped, (current if model_out else None), p.returncode, tail, wall
 
 
+def result_file(a, mid):
+    """Where the model's result goes: results/tamalean/<id>.json, or <--out>/<id>.json."""
+    if getattr(a, "out", None):
+        return benchlib.Path(a.out).resolve() / f"{mid}.json"
+    return benchlib.results_path("tamalean", mid)
+
+
 def run_model(s, x, a, host):
     mid = x["id"]
     module = gen_lean.module_path(mid)
@@ -312,7 +321,7 @@ def run_model(s, x, a, host):
                                      "the model limit was reached first"
                                      if budget < 1 else "the module stopped before this lemma"})
     result["total_wall_s"] = round(total, 2)
-    benchlib.write_json(benchlib.results_path("tamalean", mid), result)
+    benchlib.write_json(result_file(a, mid), result)
     c = {}
     for l in result["lemmas"]:
         c[l["outcome"]] = c.get(l["outcome"], 0) + 1
@@ -397,6 +406,11 @@ def host_description():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--only", action="append", help="only ids starting with this (repeatable)")
+    ap.add_argument("--exact", action="store_true", help="--only names whole ids, not prefixes")
+    ap.add_argument("--quick", action="store_true",
+                    help="only the models of the quick set, models/quick-set.txt (scripts/quick_set.py)")
+    ap.add_argument("--out", help="write the results to OUT/<id>.json instead of results/tamalean/ "
+                                  "(the quick check compares them with the committed ones)")
     ap.add_argument("--accepted", action="store_true",
                     help="only models whose last result says the reader accepted them")
     ap.add_argument("--missing", action="store_true", help="only models without a result")
@@ -436,19 +450,29 @@ def main():
             sys.exit("lake build Bench.Harness failed")
     m = benchlib.load_manifest()
     host = host_description()
+    if a.out and (a.retime or a.reclassify):
+        sys.exit("--out writes new results; --retime and --reclassify work on results/tamalean/")
+    quick = set()
+    if a.quick:
+        import quick_set
+        quick = set(quick_set.load())
     todo = []
     for s, x in benchlib.iter_models(m):
         if not benchlib.lean_in_scope(x):
             continue
-        if a.only and not any(x["id"].startswith(o) for o in a.only):
+        if a.quick and x["id"] not in quick:
+            continue
+        if a.only and not any(x["id"] == o if a.exact else x["id"].startswith(o)
+                              for o in a.only):
             continue
         if not benchlib.model_path(s, x).exists():
             print(f"skipped {x['id']}: the model file is missing", file=sys.stderr)
             continue
-        prev = benchlib.load_result("tamalean", x["id"])
+        pf = result_file(a, x["id"])
+        prev = json.loads(pf.read_text(encoding="utf-8")) if pf.exists() else None
         if a.missing and prev:
             continue
-        if a.accepted and not (prev and prev.get("reader", {}).get("ok")):
+        if a.accepted and not (prev and (prev.get("reader") or {}).get("ok")):
             continue
         todo.append((s, x))
     if a.shard:
