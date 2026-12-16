@@ -122,10 +122,17 @@ language (Python 2 for an oracle that is not Python 3 syntax). Each result lists
 - **Every push, pull request and merge-queue entry** runs the quick checks
   (`.github/workflows/bench.yml`): the manifest, the generated modules, the build, and a quick
   set of models whose verdicts must not regress.
+- **Every day at 02:00 Singapore** (18:00 UTC), "Update submodules"
+  (`.github/workflows/update-submodules.yml`) moves the `tamalean` submodule to `main` of
+  `verse-lab/tamalean`. Where the commit changed, it opens or updates the pull request
+  `auto-update-submodules` (with a link to Tamalean's changes), approves it, and turns on
+  auto-merge, so that it is merged once the quick checks pass.
 - **At 04:00 Singapore** (20:00 UTC), "Nightly" (`.github/workflows/nightly.yml`) runs every
-  model on `main`. Its results are artifacts named with the Tamalean commit.
+  model on `main`, so it measures what the update merged. Its results are artifacts named with
+  the Tamalean commit.
 
-The nightly workflow can also be started by hand, and runs only in `verse-lab/tamalean-bench`.
+Both scheduled workflows can also be started by hand, and run only in
+`verse-lab/tamalean-bench`.
 
 `bench.yml`, on every push, pull request and merge-queue entry:
 

@@ -1,8 +1,10 @@
 name: Nightly
 
 # Every model of the benchmark, which takes hours: too long for every push, so it runs nightly and
-# by hand, always on `main`, at 04:00 Singapore.  The quick set runs on every push (bench.yml).
-# Results are artifacts, named with the Tamalean commit; nothing is committed by CI.
+# by hand, always on `main`.  It runs at 04:00 Singapore, two hours after the daily submodule
+# update (update-submodules.yml, 02:00), so that it measures what the update merged once its
+# checks passed.  The quick set runs on every push (bench.yml).  Results are artifacts, named with
+# the Tamalean commit; nothing is committed by CI.
 on:
   schedule:
     - cron: "0 20 * * *" # 04:00 Singapore
