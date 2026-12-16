@@ -8,6 +8,10 @@ of the file, through the harness's commands (Bench/Harness.lean):
   bench_model "../../models/<id>/<file>.spthy"        -- tamarin_theory_file, timed
   bench_certify "lemma" «Theory».Lemmas.«lemma»       -- a theorem by certify, timed
 
+The modules are not committed: they are a function of the manifest and the model files, and
+scripts/run_lean.py runs this generator first.  A model in cache/ (not redistributable) gets its
+module where cache/ is fetched, and is skipped with a note otherwise.
+
 Models of observational equivalence (diff models) are out of the Lean side's scope.  Nothing
 imports the generated modules (Bench.lean imports the harness only), so one that fails never
 breaks `lake build`; scripts/run_lean.py runs each one on its own.

@@ -9,5 +9,9 @@
 __pycache__/
 # Local settings: the proof backup directory, local clones of the sources, a Python 2 interpreter.
 /bench.local.toml
+# The generated modules, Bench/<id>.lean (scripts/gen_lean.py, which scripts/run_lean.py runs
+# first): a function of the manifest and the model files.  The hand-written ones stay tracked.
+/Bench/*
+!/Bench/Harness.lean
 # The quick set's results (scripts/run_lean.py --quick --out quick-results; CI's artifact).
 /quick-results/
