@@ -1,12 +1,26 @@
 #!/usr/bin/env python3
 """Generate one Lean module per model in the Lean side's scope: Bench/<id>.lean.
 
-The module reads the model with Tamalean's `.spthy` reader and states one `certify` per lemma
-of the file, through the harness's commands (Bench/Harness.lean):
+The module is plain Tamalean: it reads the model with Tamalean's `.spthy` reader and proves its
+lemmas with `certify_theory`, which proves a file's lemmas as `tamarin-prover --prove` does (the
+`[sources]` lemmas by induction, the table they refine, then the other lemmas in file order, by
+induction for `[use_induction]`, each with the lemmas Tamarin reuses):
 
-  import Bench.Harness
-  bench_model "../../models/<id>/<file>.spthy"        -- tamarin_theory_file, timed
-  bench_certify "lemma" «Theory».Lemmas.«lemma»       -- a theorem by certify, timed
+  import Tamalean.Core
+  import Tamalean.Theories
+  set_option tamalean.timing "json"
+  tamarin_theory_file "../../models/<id>/<file>.spthy" restating_non_redundant [l, …]
+  certify_theory «Theory» 1000
+
+* **Fuel** `FUEL`: Tamarin's autoprover bounds no proof's depth (the benchmark gives it no
+  `--bound`), so the time limit is the bound.
+* The lemmas on `KU` or `KD` are named in `restating_non_redundant`, Tamarin's reading of them.
+* `tamalean.timing "json"`: each command logs its outcome and time, which scripts/run_lean.py
+  reads (from the file it names with `-Dtamalean.timingFile=…`).
+
+The modules are not committed: they are a function of the manifest and the model files, and
+scripts/run_lean.py runs this generator first.  A model in cache/ (not redistributable) gets its
+module where cache/ is fetched, and is skipped with a note otherwise.
 
 Models of observational equivalence (diff models) are out of the Lean side's scope.  Nothing
 imports the generated modules (Bench.lean imports the harness only), so one that fails never
@@ -20,49 +34,14 @@ import argparse
 import os
 import re
 import sys
+import textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script's dir out
 import benchlib  # noqa: E402
+import guidance  # noqa: E402
 
 
-def strip_comments(text):
-    """The text without `//` and (nested) `/* */` comments; strings are kept as they are."""
-    out, i, n, depth, in_str = [], 0, len(text), 0, False
-    while i < n:
-        c = text[i]
-        two = text[i:i + 2]
-        if depth:
-            if two == "/*":
-                depth += 1
-                i += 2
-            elif two == "*/":
-                depth -= 1
-                i += 2
-            else:
-                if c == "\n":
-                    out.append(c)
-                i += 1
-            continue
-        if in_str:
-            out.append(c)
-            if c == '"':
-                in_str = False
-            i += 1
-            continue
-        if c == '"':
-            in_str = True
-            out.append(c)
-            i += 1
-        elif two == "/*":
-            depth = 1
-            i += 2
-        elif two == "//":
-            j = text.find("\n", i)
-            i = n if j < 0 else j
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
+strip_comments = guidance.strip_comments
 
 
 THEORY_RE = re.compile(r"\btheory\s+([A-Za-z0-9_]+)")
@@ -77,6 +56,20 @@ def theory_and_lemmas(text):
     return (m.group(1) if m else None), LEMMA_RE.findall(t)
 
 
+# The fuel of `certify_theory`: Tamarin's autoprover bounds no proof's depth (unless `--bound`,
+# which the benchmark does not give), so the time limit is the bound; 1000 is far deeper than any
+# proof a lemma's time limit lets the search reach.
+FUEL = 1000
+
+
+def wrap(text, width=100):
+    """`text` in lines of at most `width` characters, a code span `…` never broken."""
+    parts = re.split(r"(`[^`]*`)", text)
+    held = "".join(p.replace(" ", "\x00") if p.startswith("`") else p for p in parts)
+    return [ln.replace("\x00", " ") for ln in
+            textwrap.wrap(held, width=width, break_long_words=False, break_on_hyphens=False)]
+
+
 def lean_name(s):
     return "«" + s + "»"
 
@@ -85,34 +78,68 @@ def module_path(model_id):
     return benchlib.BENCH / f"{model_id}.lean"
 
 
-def render(s, x):
+def plan(s, x):
+    """The model's lemmas in the order of the file, each with its attributes as written, whether
+    it is all-traces, and whether it mentions `KU`/`KD`.  Which lemmas Tamalean proves by
+    induction, and in which order, is `certify_theory`'s."""
+    mp = benchlib.model_path(s, x)
+    text = mp.read_text(encoding="utf-8", errors="replace")
+    thy, names = theory_and_lemmas(text)
+    details = {n: (attrs, at, f) for n, attrs, at, f in guidance.lemmas(text)}
+    lemmas = []
+    for n in names:
+        attrs, at, f = details.get(n, ([], True, ""))
+        lemmas.append({"name": n, "attrs": attrs, "all_traces": at,
+                       "restated": bool(re.search(r"\bK[UD]\s*\(", f))})
+    return thy, lemmas
+
+
+def render(s, x, skip=(), reader_only=False):
+    """The module's text and the lemmas it proves, in the order of the file.  For
+    scripts/run_lean.py: `skip` lists lemmas
+    that the last command leaves out (`bench_certify_theory … except`, for resuming after a
+    lemma stopped at its time limit, or timing some lemmas again), and `reader_only` leaves out
+    everything after the reader."""
     mp = benchlib.model_path(s, x)
     mod = module_path(x["id"])
     rel = os.path.relpath(mp, mod.parent)
-    text = mp.read_text(encoding="utf-8", errors="replace")
-    thy, lemmas = theory_and_lemmas(text)
+    thy, lemmas = plan(s, x)
     where = "models" if x["redistributable"] else "cache"
-    lines = [
-        "import Bench.Harness",
+    left_out = list(dict.fromkeys(skip))
+    imports = ["Tamalean.Core", "Tamalean.Theories"] + \
+        (["Bench.Harness"] if left_out and thy and lemmas and not reader_only else [])
+    restated = [l["name"] for l in lemmas if l["restated"]]
+    src = f"The model `{where}/{x['id']}/{benchlib.model_entry(x)['dest']}`"
+    para = wrap(src + ", read by Tamalean's `.spthy` reader, and its lemmas proved by "
+                "`certify_theory` as `tamarin-prover --prove` proves them.  "
+                "Generated by `scripts/gen_lean.py` from `models/manifest.toml`; do not edit.")
+    lines = [f"import {m}" for m in imports] + [
         "",
         "/-!",
         f"# `{x['id']}`",
         "",
-        f"The model `{where}/{x['id']}/{benchlib.model_entry(x)['dest']}`, read by Tamalean's "
-        "`.spthy` reader, and one",
-        "`certify` per lemma.  Generated by `scripts/gen_lean.py` from `models/manifest.toml`; "
-        "do not edit.",
+    ] + para + [
         "-/",
         "",
         "set_option maxHeartbeats 0",
+        'set_option tamalean.timing "json"',
         "",
-        f'bench_model "{rel}"',
+        f'tamarin_theory_file "{rel}"'
+        + (f" restating_non_redundant [{', '.join(lean_name(n) for n in restated)}]"
+           if restated else ""),
     ]
-    if thy and lemmas:
+    if thy and lemmas and not reader_only:
         lines.append("")
-        for lem in lemmas:
-            lines.append(f'bench_certify "{lem}" {lean_name(thy)}.Lemmas.{lean_name(lem)}')
-    return "\n".join(lines) + "\n", lemmas
+        if left_out:
+            # a copy for scripts/run_lean.py (resuming, timing again), never the module itself
+            lines += ["-- " + ln for ln in wrap(
+                "Run before, in another process of scripts/run_lean.py: "
+                + ", ".join(left_out) + ".", width=97)]
+            lines.append(f"bench_certify_theory {lean_name(thy)} {FUEL} except ["
+                         + ", ".join(lean_name(n) for n in left_out) + "]")
+        else:
+            lines.append(f"certify_theory {lean_name(thy)} {FUEL}")
+    return "\n".join(lines) + "\n", [l["name"] for l in lemmas]
 
 
 def generate(check=False, only=None):
