@@ -41,9 +41,10 @@ spent waiting for the slot and loading the imports is not counted.
   python3 -I scripts/run_lean.py --quick --out quick-results   # the quick set (CI), apart from
   python3 -I scripts/quick_set.py --check quick-results        # results/, then its check
 
-The runner first writes the model's module (scripts/gen_lean.py), with fuel 1000, so that the
-time limit is the bound.  Every lemma is ranked by Tamalean's default ranking (the setting "no
-guidance", the README).
+Each model runs once, as Tamarin runs it (the setting "the model's guidance", the README): the
+runner first writes the model's module (scripts/gen_lean.py), with fuel 1000, so that the time
+limit is the bound.  A model where some lemma's guidance has no port is not run; its result says
+`skipped`, with those lemmas (`unported`).
 """
 
 import argparse
@@ -60,6 +61,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script's dir out
 import benchlib  # noqa: E402
 import gen_lean  # noqa: E402
+import guidance  # noqa: E402
 
 LAKE = os.environ.get("BENCH_LAKE", "lake")
 
@@ -120,7 +122,7 @@ def rejection_reason(err):
     return "other: " + re.sub(r"^.*?error:\s*", "", first)[:90]
 
 
-SETTING = "no guidance"  # every lemma ranked by Tamalean's default (README)
+SETTING = "the model's guidance"  # the one setting: as Tamarin runs the model (README)
 LOCK = os.environ.get("BENCH_LOCK", "")  # e.g. "zsh /path/to/lakelock.sh": one slot per module
 
 
@@ -215,6 +217,21 @@ def run_module(module, limit_lemma, limit_left, log_path, timing_path, startup_l
     return done_lines, stopped, (current if model_out else None), p.returncode, tail, wall
 
 
+def module_errors(module, text, log_path):
+    """The errors the module logged between the reader and its last command: those of the
+    instance with the port of the model's guidance, without which the lemmas run unguided."""
+    last = len(text.rstrip("\n").splitlines())
+    rel = str(module.relative_to(benchlib.ROOT))
+    reader = next((k + 1 for k, ln in enumerate(text.splitlines())
+                   if ln.startswith("tamarin_theory_file ")), 0)
+    out = []
+    for ln in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.match(re.escape(rel) + r":(\d+):\d+: error: (.*)", ln)
+        if m and reader < int(m.group(1)) < last:
+            out.append(scrub(ln)[:300])
+    return out
+
+
 def result_file(a, mid):
     """Where the model's result goes: results/tamalean/<id>.json, or <--out>/<id>.json."""
     if getattr(a, "out", None):
@@ -248,8 +265,24 @@ def lemma_entry(ev):
 def run_model(s, x, a, host):
     mid = x["id"]
     module = gen_lean.module_path(mid)
-    base = {"id": mid, "tool": "tamalean", "setting": SETTING, "tamalean_commit": a.commit,
+    thy, plan, info, g = gen_lean.plan(s, x)
+    base = {"id": mid, "tool": "tamalean", "setting": SETTING, "guidance": g,
+            "guidance_kinds": info["kinds"], "tamalean_commit": a.commit,
             "lean_toolchain": a.toolchain, "host": host, "date": dt.date.today().isoformat()}
+    if g == "not ported":
+        # some lemma's guidance has no port: the model is skipped, not even read
+        unported = [{"name": l["name"], "tamarin_ranking": l["tamarin_ranking"],
+                     "guidance_kinds": l["guidance_kinds"]}
+                    for l in plan if l["guidance"] == "not ported"]
+        result = dict(base, skipped=guidance.SKIPPED, unported=unported, lemmas=[], reader=None)
+        if not unported:
+            result["skipped_why"] = ("the theory's ranking has no port, and the reader states no "
+                                     "lemma of the file")
+        benchlib.write_json(result_file(a, mid), result)
+        kinds = sorted({k for l in unported for k in l["guidance_kinds"]} or info["kinds"])
+        print(f"[{dt.datetime.now().strftime('%H:%M:%S')}] {mid}: skipped ({guidance.SKIPPED}: "
+              f"{', '.join(kinds)})", flush=True)
+        return result
     text, lemmas = gen_lean.render(s, x)
     if not module.exists() or module.read_text(encoding="utf-8") != text:
         module.parent.mkdir(parents=True, exist_ok=True)
@@ -265,11 +298,15 @@ def run_model(s, x, a, host):
                   tactic=f"certify_theory with fuel {gen_lean.FUEL}: certify on every lemma, as "
                          "tamarin-prover --prove proves the file (the [sources] lemmas by "
                          "induction, the table they refine, the other lemmas by induction for "
-                         "[use_induction], each with the lemmas Tamarin reuses); every lemma ranked "
-                         "by Tamalean's default",
+                         "[use_induction], each with the lemmas Tamarin reuses); each lemma ranked "
+                         "as Tamarin ranks it: by the port of its ranking, or by Tamalean's "
+                         "default for Tamarin's default (a model with guidance that has no port "
+                         "is skipped)",
                   measured_alone=a.measured_alone,
                   limits={"lemma_s": a.lemma_limit, "model_s": a.model_limit},
                   reader={}, lemmas=[])
+    rankings = {l["name"]: {"tamarin_ranking": l["tamarin_ranking"], "guidance": l["guidance"],
+                            "ranking": l["ranking"]} for l in plan}
     done = {}
     remaining = list(dict.fromkeys(lemmas))
     budget = float(a.model_limit)
@@ -312,6 +349,12 @@ def run_model(s, x, a, host):
                 e = lemma_entry(ev)
                 if e["name"] in remaining:
                     done[e["name"]] = e
+        if first and not a.reader_only:
+            errs = module_errors(path, ptext, log_path)
+            if errs:
+                result["module_errors"] = errs
+                print(f"{mid}: the module logged errors before its last command (the port of "
+                      f"its guidance?): {errs[0]}", file=sys.stderr)
         if first and not result["reader"]:
             # the module stopped before the reader reported: a build or import failure
             result["reader"] = {"ok": False, "error": scrub("\n".join(tail[-30:])[-3000:]),
@@ -349,6 +392,10 @@ def run_model(s, x, a, host):
                                      "message": "only the reader ran" if a.reader_only else
                                      "the model limit was reached first"
                                      if budget < 1 else "the module stopped before this lemma"})
+    for e in result["lemmas"]:
+        e.update(rankings.get(e["name"], {}))
+    order = {l["name"]: k for k, l in enumerate(plan)}
+    result["lemmas"] = sorted(result["lemmas"], key=lambda e: order.get(e["name"], 0))
     result["total_wall_s"] = round(total, 2)
     benchlib.write_json(result_file(a, mid), result)
     c = {}
@@ -369,6 +416,10 @@ def retime_model(s, x, a):
     mid = x["id"]
     r = benchlib.load_result("tamalean", mid)
     if not r or not (r.get("reader") or {}).get("ok"):
+        return None
+    if r.get("setting") != SETTING:
+        print(f"skipped {mid}: its result is of the setting {r.get('setting')!r}, which the "
+              "modules no longer run", file=sys.stderr)
         return None
     names = [l["name"] for l in r["lemmas"]
              if l.get("outcome") in ("proved", "attack found", "no trace")]
@@ -451,7 +502,7 @@ def main():
     ap.add_argument("--model-limit", type=int, default=1800)
     ap.add_argument("--measured-alone", action="store_true",
                     help="record that the run had the machine to itself (an exclusive lock)")
-    ap.add_argument("--no-build", action="store_true", help="do not build Bench.Harness first")
+    ap.add_argument("--no-build", action="store_true", help="do not build Bench.Harness and Guidance first")
     ap.add_argument("--reader-only", action="store_true",
                     help="only read each model (no certify): the reader's verdict, quickly")
     ap.add_argument("--retime", action="store_true",
@@ -472,7 +523,7 @@ def main():
     a.toolchain = (benchlib.ROOT / "lean-toolchain").read_text().strip()
     gen_lean.generate()
     if not a.no_build:
-        targets = ["Bench.Harness"]
+        targets = ["Bench.Harness", "Guidance"]
         b = subprocess.run((shlex.split(LOCK) if LOCK else []) + [LAKE, "build"] + targets,
                            cwd=benchlib.ROOT)
         if b.returncode:

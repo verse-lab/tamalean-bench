@@ -12,6 +12,9 @@ induction for `[use_induction]`, each with the lemmas Tamarin reuses):
   tamarin_theory_file "../../models/<id>/<file>.spthy" restating_non_redundant [l, …]
   certify_theory «Theory» 1000
 
+* **Guidance** (scripts/guidance.py): where some lemma's ranking has a port, the model's
+  `DefaultHeuristic` ranks each lemma by its port (`Bench.Guidance.byLemma`); a model where some
+  lemma's guidance has no port gets no module.
 * **Fuel** `FUEL`: Tamarin's autoprover bounds no proof's depth (the benchmark gives it no
   `--bound`), so the time limit is the bound.
 * The lemmas on `KU` or `KD` are named in `restating_non_redundant`, Tamarin's reading of them.
@@ -80,39 +83,87 @@ def module_path(model_id):
 
 def plan(s, x):
     """The model's lemmas in the order of the file, each with its attributes as written, whether
-    it is all-traces, and whether it mentions `KU`/`KD`.  Which lemmas Tamalean proves by
-    induction, and in which order, is `certify_theory`'s."""
+    it is all-traces, whether it mentions `KU`/`KD`, and its guidance; the model's guidance
+    (`guidance.describe`).  Which lemmas Tamalean proves by induction, and in which order, is
+    `certify_theory`'s."""
     mp = benchlib.model_path(s, x)
     text = mp.read_text(encoding="utf-8", errors="replace")
     thy, names = theory_and_lemmas(text)
     details = {n: (attrs, at, f) for n, attrs, at, f in guidance.lemmas(text)}
+    info, per, g = guidance.describe(x["id"], mp, x.get("tamarin_args", []))
     lemmas = []
     for n in names:
         attrs, at, f = details.get(n, ([], True, ""))
+        q = per.get(n) or {"guidance": "none", "kinds": [], "import": None, "ranked_by": None,
+                           "ranking": "Tamalean's default (Tamarin's s)"}
         lemmas.append({"name": n, "attrs": attrs, "all_traces": at,
-                       "restated": bool(re.search(r"\bK[UD]\s*\(", f))})
-    return thy, lemmas
+                       "restated": bool(re.search(r"\bK[UD]\s*\(", f)),
+                       "tamarin_ranking": info["lemmas"].get(n, guidance.DEFAULT),
+                       "guidance": q["guidance"], "guidance_kinds": q["kinds"],
+                       "ranking": q["ranking"], "ranked_by": q["ranked_by"],
+                       "import": q["import"]})
+    return thy, lemmas, info, g
+
+
+def ranking_instance(reg, lemmas):
+    """The lines of the model's `DefaultHeuristic`: each lemma with a port ranked by it, the
+    others by Tamalean's default.  Each port is built once, named by Tamarin's letters."""
+    terms = {}
+    for l in lemmas:
+        if l["ranked_by"]:
+            t = l["ranked_by"].replace("REG", reg)
+            if t not in terms:
+                base = re.sub(r"[^A-Za-z]", "", "".join(guidance.letters(l["tamarin_ranking"]))) or "r"
+                name, k = base, 2
+                while name in terms.values():
+                    name, k = f"{base}{k}", k + 1
+                terms[t] = name
+    if not terms:
+        return []
+    rows = [l for l in lemmas if l["ranked_by"]]
+    width = max(len(l["name"]) for l in rows) + 4
+    out = ["open Tamalean.Core.Refutation in",
+           "/-- Each lemma ranked by the port of Tamarin's ranking for it, any other by "
+           "Tamalean's default. -/",
+           f"instance : DefaultHeuristic {reg} :="]
+    for t, name in terms.items():
+        what = next(l["ranking"] for l in rows if l["ranked_by"].replace("REG", reg) == t)
+        out.append(f"  -- {what}")
+        out.append(f"  let {name} := {t}")
+    out.append("  ⟨Bench.Guidance.byLemma [")
+    for k, l in enumerate(rows):
+        sep = "," if k < len(rows) - 1 else "]"
+        cell = f'("{l["name"]}", {terms[l["ranked_by"].replace("REG", reg)]}){sep}'
+        out.append(f"    {cell:<{width + 8}}-- Tamarin: {l['tamarin_ranking']}")
+    out.append(f"    (Heuristic.tamarinSmart {reg})⟩")
+    return out
 
 
 def render(s, x, skip=(), reader_only=False):
-    """The module's text and the lemmas it proves, in the order of the file.  For
-    scripts/run_lean.py: `skip` lists lemmas
+    """The module's text and the lemmas it proves, in the order of the file; None where the model
+    is skipped (some lemma's guidance has no port).  For scripts/run_lean.py: `skip` lists lemmas
     that the last command leaves out (`bench_certify_theory … except`, for resuming after a
     lemma stopped at its time limit, or timing some lemmas again), and `reader_only` leaves out
     everything after the reader."""
     mp = benchlib.model_path(s, x)
     mod = module_path(x["id"])
     rel = os.path.relpath(mp, mod.parent)
-    thy, lemmas = plan(s, x)
+    thy, lemmas, info, g = plan(s, x)
+    if g == "not ported":
+        return None
     where = "models" if x["redistributable"] else "cache"
     left_out = list(dict.fromkeys(skip))
     imports = ["Tamalean.Core", "Tamalean.Theories"] + \
-        (["Bench.Harness"] if left_out and thy and lemmas and not reader_only else [])
+        (["Bench.Harness"] if left_out and thy and lemmas and not reader_only else []) + \
+        list(dict.fromkeys(l["import"] for l in lemmas if l["import"] and not reader_only))
+    gtext = {"none": "The model gives Tamarin's search no guidance: every lemma is ranked by "
+                     "Tamalean's default, Tamarin's smart ranking `s`.",
+             "ported": "Each lemma is ranked as Tamarin ranks it, by the instance below."}[g]
     restated = [l["name"] for l in lemmas if l["restated"]]
     src = f"The model `{where}/{x['id']}/{benchlib.model_entry(x)['dest']}`"
     para = wrap(src + ", read by Tamalean's `.spthy` reader, and its lemmas proved by "
-                "`certify_theory` as `tamarin-prover --prove` proves them.  "
-                "Generated by `scripts/gen_lean.py` from `models/manifest.toml`; do not edit.")
+                "`certify_theory` as `tamarin-prover --prove` proves them.  " + gtext +
+                "  Generated by `scripts/gen_lean.py` from `models/manifest.toml`; do not edit.")
     lines = [f"import {m}" for m in imports] + [
         "",
         "/-!",
@@ -129,6 +180,10 @@ def render(s, x, skip=(), reader_only=False):
            if restated else ""),
     ]
     if thy and lemmas and not reader_only:
+        reg = f"{lean_name(thy)}.registry"
+        inst = ranking_instance(reg, lemmas)
+        if inst:
+            lines += [""] + inst
         lines.append("")
         if left_out:
             # a copy for scripts/run_lean.py (resuming, timing again), never the module itself
@@ -145,16 +200,22 @@ def render(s, x, skip=(), reader_only=False):
 def generate(check=False, only=None):
     m = benchlib.load_manifest()
     want = {}
+    skipped = missing = 0
     for s, x in benchlib.iter_models(m):
         if not benchlib.lean_in_scope(x):
             continue
         if only and not x["id"].startswith(only):
             continue
         if not benchlib.model_path(s, x).exists():
-            print(f"skipped {x['id']}: the model file is missing (scripts/fetch_models.py)",
+            print(f"not written {x['id']}: the model file is missing (scripts/fetch_models.py)",
                   file=sys.stderr)
+            missing += 1
             continue
-        want[module_path(x["id"])] = render(s, x)[0]
+        r = render(s, x)
+        if r is None:
+            skipped += 1
+            continue
+        want[module_path(x["id"])] = r[0]
     stale = 0
     for p, text in want.items():
         old = p.read_text(encoding="utf-8") if p.exists() else None
@@ -167,14 +228,15 @@ def generate(check=False, only=None):
                 p.write_text(text, encoding="utf-8")
     removed = 0
     if not only:
-        keep = set(want) | {benchlib.BENCH / "Harness.lean"}
+        keep = set(want) | {benchlib.BENCH / "Harness.lean", benchlib.BENCH / "Guidance.lean"}
         for p in benchlib.BENCH.rglob("*.lean"):
             if p not in keep:
                 removed += 1
                 if not check:
                     p.unlink()
     print(f"{len(want)} modules, {stale} {'stale' if check else 'written'}, "
-          f"{removed} {'extra' if check else 'removed'}", file=sys.stderr)
+          f"{removed} {'extra' if check else 'removed'}; {skipped} models skipped "
+          f"({guidance.SKIPPED}), {missing} not written (model file missing)", file=sys.stderr)
     return 0 if not check or (stale == 0 and removed == 0) else 1
 
 

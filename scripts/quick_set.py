@@ -9,7 +9,8 @@ models"), while every model runs nightly.  The list is models/quick-set.txt, one
 --quick --out DIR`) against the committed results/tamalean/<id>.json.  A regression is: the
 committed result says the reader accepted the model, and it does not now; or a lemma the committed
 result records as `proved`, `attack found` or `no trace` ends otherwise now.  Each regression is
-printed with the model and the lemma, and the exit code is 1.  Times are not compared.
+printed with the model and the lemma, and the exit code is 1.  Times are not compared.  A model
+now skipped (some lemma's guidance has no port) is noted, not counted.
 """
 
 import argparse
@@ -20,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script's dir out
 import benchlib  # noqa: E402
+import guidance  # noqa: E402
 
 LIST = benchlib.ROOT / "models" / "quick-set.txt"
 VERDICTS = ("proved", "attack found", "no trace")
@@ -42,6 +44,9 @@ def check(run_dir):
             regressions.append(f"{i}: no result in {run_dir}")
             continue
         new = json.loads(new_f.read_text(encoding="utf-8"))
+        if new.get("skipped") or new.get("excluded"):
+            notes.append(f"{i}: now skipped ({guidance.SKIPPED})")
+            continue
         if not base:
             notes.append(f"{i}: no committed result to compare with")
             continue

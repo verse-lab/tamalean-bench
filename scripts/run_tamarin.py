@@ -42,6 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script's dir out
 import benchlib  # noqa: E402
+import guidance as guidance_  # noqa: E402
 import extract_proofs  # noqa: E402
 
 TAMARIN = os.environ.get("BENCH_TAMARIN", "tamarin-prover")
@@ -216,16 +217,15 @@ def effective_args(x, replace):
     return out
 
 
-def guidance(x):
-    """The setting the run belongs to: Tamarin with a model-specific ranking (an oracle, a
-    heuristic or a tactic the model or its authors give) or with no guidance."""
-    if any(f["role"] == "oracle" for f in x["files"]):
-        return "a ranking"
-    if any(a.startswith("--heuristic") for a in x.get("tamarin_args", [])):
-        return "a ranking"
-    if x.get("heuristic") or x.get("tactics") or x.get("lemma_heuristics"):
-        return "a ranking"
-    return "no guidance"
+def guidance(s, x):
+    """The setting the run belongs to (the one setting, as Tamarin runs the model: with the
+    guidance it gives), whether the model gives guidance (`followed`) or not (`none`), and its
+    kinds (scripts/guidance.py)."""
+    info = guidance_.read(benchlib.model_path(s, x).read_text(encoding="utf-8", errors="replace"),
+                          x.get("tamarin_args", []))
+    return {"setting": "the model's guidance",
+            "guidance": "followed" if info["kinds"] else "none",
+            "guidance_kinds": info["kinds"]}
 
 
 # --------------------------------------------------------------------------------------------
@@ -350,7 +350,7 @@ def run_model(s, x, a, meta, cfg):
     base = [TAMARIN] + rts + args
     budget = float(a.model_limit)
     result = {
-        "id": mid, "tool": "tamarin", "setting": guidance(x),
+        "id": mid, "tool": "tamarin", **guidance(s, x),
         "tamarin_version": meta["tamarin"], "maude_version": meta["maude"],
         "rts": " ".join(rts), "parallel_runs": a.jobs, "host": meta["host"],
         "date": dt.date.today().isoformat(),
