@@ -40,10 +40,6 @@ jobs:
           name: bench-modules
           path: Bench/
 
-  # Tamalean, the submodule, is public: actions/checkout fetches it.  The build is cached between
-  # runs, keyed by the toolchain, the packages, the submodule's commit and the hand-written
-  # modules the build compiles (the harness, and the ports of the models' guidance); Mathlib's
-  # build comes from Mathlib's own cache server.
   build:
     name: Build Tamalean and the harness
     runs-on: ubuntu-latest
