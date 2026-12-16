@@ -1,15 +1,15 @@
 name: Benchmark
 
-# Every push runs the Lean side of the benchmark on every model in its scope.  Tamarin does not
-# run here: its runs take hours to days, so the committed summaries under results/tamarin/ stand
-# for it.
+# Every push, pull request and merge-queue entry runs the quick checks: the manifest, the
+# generated modules, the build, and a quick set of models whose verdicts must not regress.  Every
+# model runs nightly (nightly.yml).  Tamarin does not run in CI: its runs take hours to days, so
+# the committed summaries under results/tamarin/ stand for it.
 
 on:
   push:
+  pull_request:
   workflow_dispatch:
-
-env:
-  SHARDS: 4
+  merge_group:
 
 jobs:
   # A light check that needs neither Lean nor Tamalean: the manifest, the copies of the models
@@ -22,9 +22,24 @@ jobs:
       - name: Validate
         run: python3 -I scripts/validate.py
 
-  # Tamalean, the submodule, is private: it is fetched with a read-only deploy key, and only it.
-  # The build is cached between runs, keyed by the toolchain, the packages and the submodule's
-  # commit; Mathlib's build comes from Mathlib's own cache server.
+  # The modules of every model, Bench/<id>.lean, which scripts/gen_lean.py generates from the
+  # manifest and the model files and which are not committed.  The artifact `bench-modules`
+  # holds Bench/: the generated modules, and the harness and the shared part of the ports that
+  # they import.  It needs neither Lean nor Tamalean.
+  modules:
+    name: Generated modules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the models that may not be redistributed
+        run: python3 -I scripts/fetch_models.py --cache-only --no-sources
+      - name: Generate the modules
+        run: python3 -I scripts/gen_lean.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: bench-modules
+          path: Bench/
+
   build:
     name: Build Tamalean and the harness
     runs-on: ubuntu-latest
@@ -33,15 +48,8 @@ jobs:
       cache-key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@v7
-      - name: Fetch the Tamalean submodule with the deploy key
-        env:
-          DEPLOY_KEY: ${{ secrets.TAMALEAN_DEPLOY_KEY }}
-        run: |
-          eval "$(ssh-agent -s)"
-          ssh-add - <<< "$DEPLOY_KEY"
-          mkdir -p ~/.ssh && ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
-          git submodule update --init tamalean
-          ssh-agent -k
+        with:
+          submodules: true
       - name: Install elan
         run: |
           curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
@@ -52,7 +60,7 @@ jobs:
         id: key
         run: |
           sub=$(git ls-tree HEAD tamalean | awk '{print $3}')
-          echo "key=bench-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-$sub-${{ hashFiles('Bench/Harness.lean') }}" >> "$GITHUB_OUTPUT"
+          echo "key=bench-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-$sub-${{ hashFiles('Bench.lean', 'Bench/Harness.lean', 'Bench/Guidance.lean', 'models/**/*.lean') }}" >> "$GITHUB_OUTPUT"
           echo "prefix=bench-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-" >> "$GITHUB_OUTPUT"
       - name: Restore the build cache
         uses: actions/cache/restore@v6
@@ -69,7 +77,7 @@ jobs:
       # Tamalean's own CI lists them; `lake exe cache get` fetches them and what they import.
       - name: Fetch Mathlib's build of the modules Tamalean imports
         run: |
-          mods=$( { git -C tamalean ls-files '*.lean' | sed 's|^|tamalean/|'; echo Bench/Harness.lean; } \
+          mods=$( { git -C tamalean ls-files '*.lean' | sed 's|^|tamalean/|'; echo Bench/Harness.lean; echo Bench/Guidance.lean; } \
             | xargs grep -hoE \
             '^[[:space:]]*(public[[:space:]]+)?(meta[[:space:]]+)?import[[:space:]]+(all[[:space:]]+)?(Mathlib|Batteries|Aesop|Qq|Plausible|ProofWidgets|ImportGraph|LeanSearchClient|Cli)[A-Za-z0-9_.]*' \
             | awk '{print $NF}' | sort -u)
@@ -88,29 +96,21 @@ jobs:
             .lake/packages/mathlib/.lake/build/ir/Cache
           key: ${{ steps.key.outputs.key }}
 
-  # The generated modules, a quarter of the models per job.  Each lemma has 300 s and each model
-  # 900 s here (600 s and 1800 s in the committed runs), and a job stops starting models after
-  # four hours, so that it ends within GitHub's six.
-  lean:
-    name: Lean side (shard ${{ matrix.shard }})
+  # The quick set (models/quick-set.txt, scripts/quick_set.py): a few models chosen from the
+  # results' times to cover proved lemmas, attacks, induction, a [sources] refinement, reuse and a
+  # rejected model.  scripts/run_lean.py generates their modules and runs them, with generous
+  # limits, into quick-results/; the check fails, naming the model and the lemma, where a verdict
+  # of the committed results is lost (a lemma proved, an attack found, a model the reader
+  # accepted).  Times are not compared.
+  quick:
+    name: Quick models
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 340
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - name: Fetch the Tamalean submodule with the deploy key
-        env:
-          DEPLOY_KEY: ${{ secrets.TAMALEAN_DEPLOY_KEY }}
-        run: |
-          eval "$(ssh-agent -s)"
-          ssh-add - <<< "$DEPLOY_KEY"
-          mkdir -p ~/.ssh && ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
-          git submodule update --init tamalean
-          ssh-agent -k
+        with:
+          submodules: true
       - name: Install elan
         run: |
           curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
@@ -130,43 +130,19 @@ jobs:
           fail-on-cache-miss: true
       - name: Fetch Mathlib's build of the modules Tamalean imports
         run: |
-          mods=$( { git -C tamalean ls-files '*.lean' | sed 's|^|tamalean/|'; echo Bench/Harness.lean; } \
+          mods=$( { git -C tamalean ls-files '*.lean' | sed 's|^|tamalean/|'; echo Bench/Harness.lean; echo Bench/Guidance.lean; } \
             | xargs grep -hoE \
             '^[[:space:]]*(public[[:space:]]+)?(meta[[:space:]]+)?import[[:space:]]+(all[[:space:]]+)?(Mathlib|Batteries|Aesop|Qq|Plausible|ProofWidgets|ImportGraph|LeanSearchClient|Cli)[A-Za-z0-9_.]*' \
             | awk '{print $NF}' | sort -u)
           if [ -n "$mods" ]; then lake exe cache get $mods; fi
       - name: Build (from the cache)
         run: lake build
-      - name: Fetch the models that may not be redistributed
-        run: python3 -I scripts/fetch_models.py --cache-only --no-sources
-      - name: Run the Lean side
-        run: |
-          rm -rf results/tamalean
-          python3 -I scripts/run_lean.py --shard ${{ matrix.shard }}/$SHARDS \
-            --lemma-limit 300 --model-limit 900 --total-limit 14400
+      - name: Run the quick set
+        run: python3 -I scripts/run_lean.py --quick --out quick-results --lemma-limit 600 --model-limit 1200
+      - name: Compare the verdicts with the committed results
+        run: python3 -I scripts/quick_set.py --check quick-results
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: tamalean-shard-${{ matrix.shard }}
-          path: results/tamalean/
-
-  summary:
-    name: Summary
-    needs: lean
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v6
-        with:
-          pattern: tamalean-shard-*
-          path: shards
-      - name: Merge the shards and summarize
-        run: |
-          rm -rf results/tamalean && mkdir -p results/tamalean
-          for d in shards/*/; do cp -R "$d". results/tamalean/; done
-          python3 -I scripts/summarize.py
-      - uses: actions/upload-artifact@v6
-        with:
-          name: results
-          path: results/
+          name: quick-results
+          path: quick-results/

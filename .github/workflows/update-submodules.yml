@@ -1,0 +1,74 @@
+name: Update submodules
+
+# Every day at 02:00 Singapore (and by hand), moves the `tamalean` submodule to `main` of
+# verse-lab/tamalean and, where its commit changed, opens or updates the pull request
+# `auto-update-submodules`, approves it and turns on auto-merge: GitHub merges it once the
+# required checks pass (`Quick models` among them), and never when one fails.  The nightly run of
+# every model (nightly.yml, 04:00) then measures what was merged.
+#
+# The pull request is pushed with BENCH_PR_TOKEN (account `tamalean`), not GITHUB_TOKEN: a pull
+# request opened with GITHUB_TOKEN starts no workflow runs, so its checks would never run.  It is
+# approved with BENCH_APPROVE_TOKEN (account `tamaleanreviewer`), someone other than the last
+# pusher, as the rules of `main` ask.  Both are secrets of the environment `bench-update`, which
+# only `main` may use.
+on:
+  schedule:
+    - cron: "0 18 * * *" # 02:00 Singapore
+  workflow_dispatch:
+
+# GITHUB_TOKEN only reads the repository (the checkout); the tokens above do the rest.
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: Update the tamalean submodule
+    if: github.repository == 'verse-lab/tamalean-bench' # not in forks
+    runs-on: ubuntu-latest
+    environment: bench-update
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          submodules: true
+      - name: Record the submodule's commit
+        id: old
+        run: echo "sha=$(git -C tamalean rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Move the submodule to main of verse-lab/tamalean
+        run: |
+          git -C tamalean fetch origin main
+          git -C tamalean checkout --detach FETCH_HEAD
+      - name: Record the new commit
+        id: new
+        run: echo "sha=$(git -C tamalean rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Open or update the pull request
+        id: pr
+        if: steps.old.outputs.sha != steps.new.outputs.sha
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.BENCH_PR_TOKEN }}
+          branch: auto-update-submodules
+          delete-branch: true
+          labels: automated pr
+          commit-message: Updates submodules
+          title: Updates the tamalean submodule
+          body: |
+            Updates `tamalean` from `${{ steps.old.outputs.sha }}` to `${{ steps.new.outputs.sha }}`.
+
+            Changes: https://github.com/verse-lab/tamalean/compare/${{ steps.old.outputs.sha }}...${{ steps.new.outputs.sha }}
+
+            Opened by `.github/workflows/update-submodules.yml`, which approves it and turns on auto-merge: it is merged once the required checks pass.
+      # A pull request this run opened or updated: approve it (again, since a new push may dismiss
+      # an earlier approval) and turn on auto-merge.
+      - name: Approve the pull request
+        if: steps.pr.outputs.pull-request-number && steps.pr.outputs.pull-request-operation != 'none'
+        env:
+          GH_TOKEN: ${{ secrets.BENCH_APPROVE_TOKEN }}
+          PR: ${{ steps.pr.outputs.pull-request-number }}
+        run: gh pr review "$PR" --approve --repo "$GITHUB_REPOSITORY"
+      - name: Turn on auto-merge
+        if: steps.pr.outputs.pull-request-number && steps.pr.outputs.pull-request-operation != 'none'
+        env:
+          GH_TOKEN: ${{ secrets.BENCH_PR_TOKEN }}
+          PR: ${{ steps.pr.outputs.pull-request-number }}
+        run: gh pr merge "$PR" --auto --squash --repo "$GITHUB_REPOSITORY"

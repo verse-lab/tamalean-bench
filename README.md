@@ -1,5 +1,8 @@
 # tamalean-bench
 
+[![CI Status](https://github.com/verse-lab/tamalean-bench/actions/workflows/bench.yml/badge.svg?branch=main)](https://github.com/verse-lab/tamalean-bench/actions/workflows/bench.yml?query=branch%3Amain)
+[![Nightly Status](https://github.com/verse-lab/tamalean-bench/actions/workflows/nightly.yml/badge.svg?branch=main)](https://github.com/verse-lab/tamalean-bench/actions/workflows/nightly.yml?query=branch%3Amain)
+
 A benchmark of Tamarin models for [Tamalean](https://github.com/verse-lab/tamalean), the
 kernel-checked reimplementation of Tamarin's constraint solving in Lean. It lives in its own
 repository so that Tamalean's CI does not run it on every push: a run here tests the Tamalean
@@ -69,7 +72,8 @@ directory. Each prints its options with `--help`.
 | `scripts/run_tamarin.py` | Runs Tamarin on each model, one lemma at a time (`--prove=<lemma>`), in the model's directory, with the model's flags and oracle, `+RTS -N4 -M8G -RTS`, a limit per lemma (600 s) and per model (1800 s); writes `results/tamarin/<id>.json`, the proofs under `proofs/<id>/` and their backup, `long-runs.txt` and `progress.txt`. `--plan` prints the order: the papers run first, one model from every directory of Tamarin's examples, then the rest. |
 | `scripts/extract_proofs.py` | Reads Tamarin's proof scripts into a JSON tree per lemma (`proofs/<id>/<lemma>.json`) and adds each proof's size, depth, leaves and `solve` steps by goal kind to `results/tamarin/<id>.json`. With a file argument it prints the trees of that file. |
 | `scripts/gen_lean.py` | Writes `Bench/<id>.lean` for every model of trace properties; `--check` reports stale modules. |
-| `scripts/run_lean.py` | Runs each `Bench/<id>.lean` with `lake lean`, which loads Tamalean's precompiled engine, and writes `results/tamalean/<id>.json`: whether the reader accepted the model (or why not), and per lemma `proved`, `attack found`, `no trace`, `no verdict` (with the first line of `certify`'s report) or `timeout`, with its time and the reused lemmas it assumed (`assumes`), within a limit per lemma (600 s) and per model (1800 s). `--warnings-as-errors` runs Lean with `-DwarningAsError=true`, under which a lemma that assumes one ends as `error`. `--reader-only` only reads the models; `--accepted` runs the models the reader accepted; `--retime --measured-alone`, started with the machine to itself, times again the lemmas that ended with a verdict. |
+| `scripts/run_lean.py` | Runs each `Bench/<id>.lean` with `lake lean`, which loads Tamalean's precompiled engine, and writes `results/tamalean/<id>.json`: whether the reader accepted the model (or why not), and per lemma `proved`, `attack found`, `no trace`, `no verdict` (with the first line of `certify`'s report) or `timeout`, with its time and the reused lemmas it assumed (`assumes`), within a limit per lemma (600 s) and per model (1800 s). `--warnings-as-errors` runs Lean with `-DwarningAsError=true`, under which a lemma that assumes one ends as `error`. `--reader-only` only reads the models; `--accepted` runs the models the reader accepted; `--retime --measured-alone`, started with the machine to itself, times again the lemmas that ended with a verdict; `--quick` runs only the quick set, and `--out DIR` writes the results to `DIR/<id>.json` instead of `results/tamalean/`. |
+| `scripts/quick_set.py` | The quick set CI runs on every push (`models/quick-set.txt`): `--check DIR` compares a quick run's results with the committed ones and fails on a lost verdict, `--ids` prints it. |
 | `scripts/summarize.py` | Writes `results/summary.md`: both tools' outcomes per source and overall, the reasons for the reader's rejections, and a table per lemma for the papers run first. |
 | `scripts/validate.py` | Checks the manifest, the copies under `models/` and every `SOURCE.txt` against each other. |
 | `scripts/refresh.py` | Brings the derived files up to date with the results (the proofs' counts, Tamarin's warnings, the Lean outcomes, every `SOURCE.txt`, `results/summary.md`) and validates them; run it before committing results. |
@@ -78,7 +82,7 @@ directory. Each prints its options with `--help`.
 ### Running it
 
 ```sh
-git submodule update --init tamalean   # private: needs access to Tamalean
+git submodule update --init tamalean   # Tamalean, public: verse-lab/tamalean
 python3 -I scripts/fetch_models.py     # the models that may not be redistributed go to cache/
 
 # Tamarin (the committed results are Tamarin 1.12.0 with Maude 3.5.1)
@@ -113,19 +117,53 @@ language (Python 2 for an oracle that is not Python 3 syntax). Each result lists
 
 ## CI
 
-Every push runs `.github/workflows/bench.yml` on GitHub's runners:
+**What runs when.**
 
-1. **Manifest and SOURCE.txt files**: `scripts/validate.py`, which needs neither Lean nor
-   Tamalean.
-2. **Build**: fetches the private `tamalean` submodule with the read-only deploy key in the
-   secret `TAMALEAN_DEPLOY_KEY`, installs elan, restores the build cache (keyed by the toolchain,
-   the packages and the submodule's commit), fetches Mathlib's build of the modules Tamalean
-   imports with `lake exe cache get`, runs `lake build`, and saves the cache.
-3. **Lean side**, in four shards: fetches the models that may not be redistributed and runs
-   `scripts/run_lean.py` on its share, with 300 s per lemma and 900 s per model, and uploads its
-   results.
-4. **Summary**: merges the shards, runs `scripts/summarize.py`, and uploads `results/` as the
-   artifact `results`.
+- **Every push, pull request and merge-queue entry** runs the quick checks
+  (`.github/workflows/bench.yml`): the manifest, the generated modules, the build, and a quick
+  set of models whose verdicts must not regress.
+- **Every day at 02:00 Singapore** (18:00 UTC), "Update submodules"
+  (`.github/workflows/update-submodules.yml`) moves the `tamalean` submodule to `main` of
+  `verse-lab/tamalean`. Where the commit changed, it opens or updates the pull request
+  `auto-update-submodules` (with a link to Tamalean's changes), approves it, and turns on
+  auto-merge, so that it is merged once the quick checks pass.
+- **At 04:00 Singapore** (20:00 UTC), "Nightly" (`.github/workflows/nightly.yml`) runs every
+  model on `main`, so it measures what the update merged. Its results are artifacts named with
+  the Tamalean commit.
+
+Both scheduled workflows can also be started by hand, and run only in
+`verse-lab/tamalean-bench`.
+
+`bench.yml`, on every push, pull request and merge-queue entry:
+
+1. **Manifest and SOURCE.txt files** (`validate`): `scripts/validate.py`, which needs neither
+   Lean nor Tamalean.
+2. **Generated modules** (`modules`): fetches the models that may not be redistributed, runs
+   `scripts/gen_lean.py`, and uploads `Bench/` (every model's generated module, with the harness
+   they import) as the artifact `bench-modules`. It needs neither Lean nor Tamalean.
+3. **Build Tamalean and the harness** (`build`): checks out the `tamalean` submodule (public),
+   installs elan, restores the build cache (keyed by the toolchain, the packages, the submodule's
+   commit and the hand-written Lean files the build compiles), fetches Mathlib's build of the
+   modules Tamalean imports with `lake exe cache get`, runs `lake build`, and saves the cache.
+4. **Quick models** (`quick`): runs the models listed in `models/quick-set.txt` with
+   `scripts/run_lean.py --quick --out quick-results` (600 s per lemma, 1200 s per model), then
+   `scripts/quick_set.py --check quick-results`, which fails, naming the model and the lemma,
+   where a verdict of the committed results is lost: a lemma proved, an attack found, a model
+   the reader accepted. Times are not compared. The results are the artifact `quick-results`.
+   The quick set covers proved lemmas, attacks, induction, a `[sources]` refinement, reuse and a
+   model the reader rejects, in about 15 minutes on a runner.
+
+`nightly.yml`, at 04:00 Singapore and by hand, on `main`, in `verse-lab/tamalean-bench` only:
+
+1. **Build Tamalean and the harness** (`build`), as above.
+2. **Lean side** (`lean`), in four shards: fetches the models that may not be redistributed and
+   runs `scripts/run_lean.py` on its share, which generates the modules first and records in each
+   result the commit it was measured with, with 300 s per lemma and 900 s per model, and uploads
+   its results.
+3. **Summary** (`summary`): fetches the models that may not be redistributed, merges the shards,
+   runs `scripts/summarize.py`, and uploads `results/` as the artifact
+   `results-<Tamalean commit>` (the shards' are `tamalean-shard-<n>-<Tamalean commit>`). CI
+   commits nothing.
 
 Tamarin does not run in CI: its runs take hours to days, so the committed results under
 `results/tamarin/` stand for it. Tamalean's own CI never runs this benchmark.

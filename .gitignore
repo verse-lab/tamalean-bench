@@ -9,3 +9,5 @@
 __pycache__/
 # Local settings: the proof backup directory, local clones of the sources, a Python 2 interpreter.
 /bench.local.toml
+# The quick set's results (scripts/run_lean.py --quick --out quick-results; CI's artifact).
+/quick-results/
