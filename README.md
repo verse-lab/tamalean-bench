@@ -160,3 +160,29 @@ The nightly workflow can also be started by hand, and runs only in `verse-lab/ta
 
 Tamarin does not run in CI: its runs take hours to days, so the committed results under
 `results/tamarin/` stand for it. Tamalean's own CI never runs this benchmark.
+
+## License
+
+The repository's own files (the scripts, the harness and the ports, the manifest, the
+`SOURCE.txt` files, the results, this README and the workflows) are under the Apache License 2.0,
+as Tamalean is: see `LICENSE`, a copy of Tamalean's.
+
+The files in `models/<id>/` keep the license of the source they come from. Each `SOURCE.txt` says
+which, and why the files may be copied, and `models/<source>/` holds the license texts. The
+sources whose files are copied:
+
+| source | license | license text | models |
+|---|---|---|---|
+| [tamarin-prover@1.10.0](https://github.com/tamarin-prover/tamarin-prover) | GPL-3.0 | `models/tamarin/` | 662 |
+| [tamarin-prover@develop](https://github.com/tamarin-prover/tamarin-prover) | GPL-3.0 | `models/tamarin-dev/` | 176 |
+| [viperproject/protocol-verification-refinement](https://github.com/viperproject/protocol-verification-refinement) | MPL-2.0 | `models/tamigloo/` | 2 |
+| [viperproject/diodon-artifact](https://github.com/viperproject/diodon-artifact) | Apache-2.0 | `models/diodon/` | 2 |
+| [freedomofpress/securedrop-protocol-models](https://github.com/freedomofpress/securedrop-protocol-models) | MIT | `models/securedrop/` | 1 |
+| [tamarin-pq3/tamarin-pq3](https://github.com/tamarin-pq3/tamarin-pq3) | MIT | `models/pq3/` | 4 |
+| [AKMA-Plus/AKMA-Plus-Tamarin](https://github.com/AKMA-Plus/AKMA-Plus-Tamarin) | CC-BY-4.0 (via Zenodo record; none on GitHub) | `models/akma-plus/` | 1 |
+| [zenodo:16736982 (WireGuard hybridization)](https://doi.org/10.5281/zenodo.15551056) | GPL-3.0 (README); Zenodo metadata says CC-BY-4.0 | `models/wg-hybrid/` | 12 |
+| [zenodo:15357178 (One For All, aggregate signatures)](https://doi.org/10.5281/zenodo.15357178) | MIT | `models/one-for-all/` | 33 |
+
+Models whose source states no license (133 models of 7 sources) are not in the repository:
+`scripts/fetch_models.py` fetches them into `cache/`, which is not committed. The citations in
+`models/manifest.toml` are read from DBLP, whose data is released under CC0 1.0.
