@@ -230,7 +230,11 @@ def render(m, s, x, papers):
     return "\n".join(lines) + "\n"
 
 
-def akma_notice(s):
+def akma_notice(s, papers):
+    """The notice next to the AKMA+ files (CC BY 4.0 asks to identify the creators): the authors
+    as the manifest's paper entry gives them (DBLP's names)."""
+    authors = [a for k in s.get("paper", []) for a in papers.get(k, {}).get("authors", [])]
+    authors = list(dict.fromkeys(authors))
     return "\n".join([
         "The AKMA+ model files",
         "=====================",
@@ -243,6 +247,10 @@ def akma_notice(s):
         "",
         wrap("Attribution: the files are the authors' Tamarin model of AKMA+, from the "
              "artifact of the paper listed in each SOURCE.txt; they are copied unchanged."),
+        "",
+        wrap("The authors (the creators), as the paper's DBLP record names them (a number after "
+             "a name is DBLP's, to tell people of the same name apart): "
+             + ", ".join(authors) + "."),
     ]) + "\n"
 
 
@@ -259,7 +267,7 @@ def main(argv=None):
         outputs[benchlib.MODELS / x["id"] / "SOURCE.txt"] = render(m, s, x, papers)
     for s in m["source"]:
         if s["slug"] == "akma-plus" and s["redistributable"]:
-            outputs[benchlib.MODELS / s["slug"] / "LICENSE"] = akma_notice(s)
+            outputs[benchlib.MODELS / s["slug"] / "LICENSE"] = akma_notice(s, papers)
     for path, text in outputs.items():
         old = path.read_text(encoding="utf-8") if path.exists() else None
         if old != text:
