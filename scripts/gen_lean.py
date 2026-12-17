@@ -109,6 +109,26 @@ def plan(s, x):
     return thy, lemmas, info, g
 
 
+def reused_lists(lemmas):
+    """Per lemma of `plan`, the lemmas its proof reuses, as the reader lists them
+    (`NAME.Lemmas.l.reused`): the earlier all-traces `[reuse]` lemmas, only the `[sources]` ones for
+    a `[sources]` lemma, less those `hide_lemma=…` names (`ALL`: all); restated lemmas left out.
+    Tamarin's `gatherReusableLemmas` (lib/theory/src/CloseRule.hs)."""
+    out, before = {}, []
+    for l in lemmas:
+        if l["restated"]:
+            continue
+        hidden = {m.group(1) for a in l["attrs"]
+                  for m in [re.match(r"hide_lemma\s*=\s*(\S+)", a)] if m}
+        src = "sources" in l["attrs"]
+        out[l["name"]] = [b["name"] for b in before
+                          if (not src or "sources" in b["attrs"]) and b["name"] not in hidden
+                          and "ALL" not in hidden]
+        if "reuse" in l["attrs"] and l["all_traces"]:
+            before.append(l)
+    return out
+
+
 def ranking_instance(reg, lemmas):
     """The lines of the model's `DefaultHeuristic`: each lemma with a port ranked by it, the
     others by Tamalean's default.  Each port is built once, named by Tamarin's letters."""
