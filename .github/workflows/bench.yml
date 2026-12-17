@@ -2,8 +2,9 @@ name: Benchmark
 
 # Every push, pull request and merge-queue entry runs the quick checks: the manifest, the
 # generated modules, the build, and a quick set of models whose verdicts must not regress.  Every
-# model runs nightly (nightly.yml).  Tamarin does not run in CI: its runs take hours to days, so
-# the committed summaries under results/tamarin/ stand for it.
+# model runs nightly (nightly.yml).  Tamarin's proofs do not run in CI: they take hours to days,
+# so the committed summaries under results/tamarin/ stand for them.  Tamarin only writes the
+# theories of the models it runs with --auto-sources, in the job `modules`.
 
 on:
   push:
@@ -23,9 +24,10 @@ jobs:
         run: python3 -I scripts/validate.py
 
   # The modules of every model, Bench/<id>.lean, which scripts/gen_lean.py generates from the
-  # manifest and the model files and which are not committed.  The artifact `bench-modules`
-  # holds Bench/: the generated modules, and the harness and the shared part of the ports that
-  # they import.  It needs neither Lean nor Tamalean.
+  # manifest and the model files and which are not committed, and Bench/<id>.spthy, the theory
+  # Tamarin writes for each model it runs with --auto-sources.  The artifact `bench-modules`
+  # holds Bench/: these, and the harness and the shared part of the ports that the modules
+  # import.  It needs neither Lean nor Tamalean.
   modules:
     name: Generated modules
     runs-on: ubuntu-latest
@@ -33,8 +35,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Fetch the models that may not be redistributed
         run: python3 -I scripts/fetch_models.py --cache-only --no-sources
+      - uses: ./.github/actions/install-tamarin
       - name: Generate the modules
-        run: python3 -I scripts/gen_lean.py
+        run: python3 -I scripts/gen_lean.py --auto-sources
       - uses: actions/upload-artifact@v6
         with:
           name: bench-modules
@@ -104,7 +107,7 @@ jobs:
   # accepted).  Times are not compared.
   quick:
     name: Quick models
-    needs: build
+    needs: [build, modules]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -137,6 +140,11 @@ jobs:
           if [ -n "$mods" ]; then lake exe cache get $mods; fi
       - name: Build (from the cache)
         run: lake build
+      # Tamarin's theories for the models it runs with --auto-sources (job `modules`)
+      - uses: actions/download-artifact@v6
+        with:
+          name: bench-modules
+          path: Bench
       - name: Run the quick set
         run: python3 -I scripts/run_lean.py --quick --out quick-results --lemma-limit 600 --model-limit 1200
       - name: Compare the verdicts with the committed results

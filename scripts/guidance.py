@@ -32,6 +32,10 @@ So a model gives guidance where some lemma is ranked by anything other than `s`,
 A port is Tamalean code next to the model: `marks.lean` for `s` with `[+]` premises, `X.lean` for
 `o` with the oracle `X` (or `X.py`).  Each lemma is `none`, `ported` or `not ported`
 (`lemma_guidance`); a model with a `not ported` lemma is skipped on the Lean side (`describe`).
+
+Under `--auto-sources`, the Lean side reads the theory Tamarin writes (`tamarin_output`): each
+lemma is `ported` where Tamarin generates a sources lemma, `--auto-sources` is no guidance where it
+generates nothing, and has no port where Tamarin fails.
 """
 
 import os
@@ -206,7 +210,7 @@ def lemma_guidance(model_id, model_path, info, lem):
     * `s` in a model without marks: `none`;
     * `s` in a model with marks: `ported` where `marks.lean` exists;
     * `o` with an oracle `X` whose port `X.lean` exists: `ported`;
-    * anything else, and every lemma under `--auto-sources`: `not ported`."""
+    * anything else, and every lemma where Tamarin's `--auto-sources` failed: `not ported`."""
     d = model_path.parent
     base = [lean_component(c) for c in model_id.split("/")]
     ns = "Bench.Guidance." + "«" + model_id + "»"
@@ -215,7 +219,7 @@ def lemma_guidance(model_id, model_path, info, lem):
     ks = kinds_of(r, info["marks"])
     out = {"guidance": "not ported", "kinds": ks, "ranking": None, "ranked_by": None,
            "import": None}
-    if info.get("auto_sources") is True:
+    if info.get("auto_sources") == "failed":
         out["kinds"] = [k for k in KINDS if k in set(ks) | {AUTO_SOURCES}]
         return out
     if ls == ["s"]:
@@ -236,13 +240,46 @@ def lemma_guidance(model_id, model_path, info, lem):
     return out
 
 
+def tamarin_output(model_id):
+    """The theory Tamarin writes for a model it runs with `--auto-sources`, next to its module
+    (`scripts/gen_lean.py --auto-sources`); missing where Tamarin failed."""
+    return benchlib.BENCH / f"{model_id}.spthy"
+
+
+def tamarin_outcome(model_id):
+    """`generated` (Tamarin's output has its sources lemma), `nothing generated`, or `failed`."""
+    out = tamarin_output(model_id)
+    if not out.exists():
+        return "failed"
+    return ("generated" if re.search(r"(?m)^lemma AUTO_typing\b", out.read_text(encoding="utf-8"))
+            else "nothing generated")
+
+
 def describe(model_id, model_path, args):
-    """`read`'s result, each lemma's `lemma_guidance`, and the model's label: `none`, `ported`,
-    or `not ported` (skipped: some lemma's guidance has no port, or the theory has guidance and no
-    lemma)."""
+    """`read`'s result, with the file the Lean side reads (`file`) and, under `--auto-sources`,
+    `tamarin_outcome` (`auto_sources`); each lemma's `lemma_guidance`; and the model's label:
+    `none`, `ported`, or `not ported` (skipped: some lemma's guidance has no port, or the theory
+    has guidance and no lemma)."""
     text = model_path.read_text(encoding="utf-8", errors="replace")
     info = read(text, args)
+    info["file"] = model_path
+    if info["auto_sources"]:
+        info["auto_sources"] = tamarin_outcome(model_id)
+        if info["auto_sources"] == "nothing generated":
+            info["kinds"].remove(AUTO_SOURCES)
+        if info["auto_sources"] == "generated":
+            info["file"] = tamarin_output(model_id)
+            # the lemmas Tamarin adds have no attributes: ranked by the command line or the theory
+            for n, _, _, _ in lemmas(info["file"].read_text(encoding="utf-8")):
+                info["lemmas"].setdefault(n, info["cli"] or info["theory"] or DEFAULT)
     per = {lem: lemma_guidance(model_id, model_path, info, lem) for lem in info["lemmas"]}
+    if info["auto_sources"] == "generated":
+        for q in per.values():
+            if q["guidance"] == "none":
+                q.update(guidance="ported", ranking="Tamalean's default (Tamarin's s), on "
+                                                    "Tamarin's output (--auto-sources)")
+            if q["guidance"] == "ported":
+                q["kinds"] = q["kinds"] + [AUTO_SOURCES]
     gs = {g["guidance"] for g in per.values()}
     if not per:
         label = "not ported" if info["kinds"] else "none"

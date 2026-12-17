@@ -42,8 +42,9 @@ the benchmark.
   `oracle.py`, `marks.lean` for its `[+]` premises (library `Guidance`; the shared part in
   `Bench/Guidance.lean`).
 
-Not committed: the generated modules `Bench/<id>.lean`, `cache/` (the models that may not be
-redistributed, and downloaded archives),
+Not committed: the generated modules `Bench/<id>.lean` (and `Bench/<id>.spthy`, the theories
+Tamarin writes with `--auto-sources`), `cache/` (the models that may not be redistributed, and
+downloaded archives),
 `proofs/` (the proofs Tamarin finds: its `--output` file per lemma, and its tree as JSON),
 `runs/` (the raw output of every run) and `bench.local.toml` (the settings of one machine).
 
@@ -56,8 +57,8 @@ model's guidance"): a comparison is only meaningful at equal guidance.
 `--heuristic=…`, the lemma's `heuristic=…`, the theory's `heuristic:` line, and its default
 smart ranking `s`, which reads the model's `[+]`/`[-]` marks. A model gives guidance where some
 lemma is ranked by anything other than `s` (an oracle, a tactic, another built-in ranking), where
-a smart ranking reads marks, or where it uses `--auto-sources`, which Tamalean does not support
-yet. `scripts/guidance.py` reads it and counts the models by its kinds.
+a smart ranking reads marks, or where it uses `--auto-sources`. `scripts/guidance.py` reads it
+and counts the models by its kinds.
 
 **How each tool runs.**
 
@@ -74,6 +75,12 @@ yet. `scripts/guidance.py` reads it and counts the models by its kinds.
     `marks.lean` for `s` with marks, `oracle.lean` for `oracle.py` (its lines as a `GoalOracle`,
     ranked by Tamalean's `O`);
   - `not ported`: any other guidance.
+
+  Tamalean has no `--auto-sources`, so for the models Tamarin runs with it, Tamalean reads the
+  theory Tamarin writes (`tamarin-prover --auto-sources --output=…`, without `--prove`), taken as
+  Tamarin's own reading of the model: where Tamarin generates the sources lemma `AUTO_typing`,
+  the lemmas are `ported`; where it generates nothing, Tamalean reads the model; where Tamarin
+  fails, the model's lemmas are `not ported`.
 
   **A model with a `not ported` lemma is skipped**: no module, no Lean run; its result says
   `skipped`, with those lemmas (`unported`). The summary leaves skipped models out of every count
@@ -154,11 +161,12 @@ certify_theory «SSM» 1000
   each declared with `sorry` where a later command needs it, as Tamarin's `--prove` takes the
   lemmas it does not prove (`Bench/Harness.lean`).
 
-**The modules of all models.** Run `python3 -I scripts/gen_lean.py` (with `cache/` fetched by
-`scripts/fetch_models.py`, for the models that may not be redistributed; without it, those are
-skipped with a note). `scripts/run_lean.py` runs it first, so a fresh clone needs no other step.
-Every CI run also has them: the job "Generated modules" (`modules`, in
-`.github/workflows/bench.yml`) keeps `Bench/` as its artifact `bench-modules`.
+**The modules of all models.** Run `python3 -I scripts/gen_lean.py --auto-sources`, with
+`tamarin-prover` and Maude on `PATH` (with `cache/` fetched by `scripts/fetch_models.py`, for the
+models that may not be redistributed; without it, those are skipped with a note).
+`scripts/run_lean.py` runs it first, but without `--auto-sources`, which a fresh clone needs once.
+Every CI run also has them: the job "Generated modules" (`modules`, in both workflows) keeps
+`Bench/`, with Tamarin's theories, as its artifact `bench-modules`.
 
 ## The scripts
 
@@ -172,7 +180,7 @@ directory. Each prints its options with `--help`.
 | `scripts/run_tamarin.py` | Runs Tamarin on each model, one lemma at a time (`--prove=<lemma>`), in the model's directory, with the model's flags and oracle, `+RTS -N4 -M8G -RTS`, a limit per lemma (600 s) and per model (1800 s); writes `results/tamarin/<id>.json`, the proofs under `proofs/<id>/` and their backup, `long-runs.txt` and `progress.txt`. `--plan` prints the order: the papers run first, one model from every directory of Tamarin's examples, then the rest. |
 | `scripts/extract_proofs.py` | Reads Tamarin's proof scripts into a JSON tree per lemma (`proofs/<id>/<lemma>.json`) and adds each proof's size, depth, leaves and `solve` steps by goal kind to `results/tamarin/<id>.json`. With a file argument it prints the trees of that file. |
 | `scripts/guidance.py` | Reads the guidance each model gives Tamarin's search, lemma by lemma, and whether Tamalean has a port of it; by default, counts the trace-mode models by guidance (`none`, `ported`, or `not ported`: skipped) and kind (`--list` lists them). |
-| `scripts/gen_lean.py` | Writes `Bench/<id>.lean` (not committed) for every model of trace properties whose file is there: the model read by `tamarin_theory_file`, the port of each lemma's ranking where there is one (a `DefaultHeuristic` instance), and `certify_theory` with fuel 1000; a model where some lemma's guidance has no port is skipped and gets no module. `--check` reports stale modules. |
+| `scripts/gen_lean.py` | Writes `Bench/<id>.lean` (not committed) for every model of trace properties whose file is there: the model read by `tamarin_theory_file`, the port of each lemma's ranking where there is one (a `DefaultHeuristic` instance), and `certify_theory` with fuel 1000; a model where some lemma's guidance has no port is skipped and gets no module. `--auto-sources` first has Tamarin (with Maude) write `Bench/<id>.spthy` for each model it runs with `--auto-sources`, which `guidance.py` and `summarize.py` read too. `--check` reports stale modules. |
 | `scripts/run_lean.py` | Generates the modules (`gen_lean.py`), then runs each `Bench/<id>.lean` with `lake lean`, which loads Tamalean's precompiled engine, and writes `results/tamalean/<id>.json` from the lines `tamalean.timing` writes to `runs/lean/<id>.timing.jsonl`: whether the reader accepted the model (or why not), the table the `[sources]` lemmas refine (`sources`), and per lemma its guidance (`none` or `ported`) and `proved`, `attack found`, `no trace`, `no verdict` (with the first line of `certify`'s report) or `timeout`, with its time, within a limit per lemma (600 s) and per model (1800 s). A lemma stopped at its limit is followed by a new process for the lemmas after it (`bench_certify_theory … except` the lemmas already run). A model where some lemma's guidance has no port is not run; its result says `skipped`. `--reader-only` only reads the models; `--accepted` runs the models the reader accepted; `--retime --measured-alone`, started with the machine to itself, times again the lemmas that ended with a verdict; `--quick` runs only the quick set, and `--out DIR` writes the results to `DIR/<id>.json` instead of `results/tamalean/`. |
 | `scripts/quick_set.py` | The quick set CI runs on every push (`models/quick-set.txt`): `--check DIR` compares a quick run's results with the committed ones and fails on a lost verdict, `--ids` prints it. |
 | `scripts/summarize.py` | Writes `results/summary.md`: both tools' outcomes per source and overall, the reasons for the reader's rejections, and a table per lemma for the papers run first, all without the skipped models; and the list of the skipped models, with the guidance that has no port. |
@@ -193,7 +201,7 @@ python3 -I scripts/extract_proofs.py
 
 # Lean
 lake exe cache get && lake build
-python3 -I scripts/gen_lean.py                              # the modules alone (run_lean.py does it too)
+python3 -I scripts/gen_lean.py --auto-sources               # Tamarin's theories, then the modules
 python3 -I scripts/run_lean.py                              # every model
 # or, on a shared machine: read every model, run the accepted ones, then time them alone
 python3 -I scripts/run_lean.py --reader-only
@@ -242,16 +250,19 @@ Both scheduled workflows can also be started by hand, and run only in
 
 1. **Manifest and SOURCE.txt files** (`validate`): `scripts/validate.py`, which needs neither
    Lean nor Tamalean.
-2. **Generated modules** (`modules`): fetches the models that may not be redistributed, runs
-   `scripts/gen_lean.py`, and uploads `Bench/` (every model's generated module, with the harness
-   and the shared part of the ports they import) as the artifact `bench-modules`. It needs
-   neither Lean nor Tamalean.
+2. **Generated modules** (`modules`): fetches the models that may not be redistributed,
+   installs Tamarin 1.12.0 and Maude 3.5.1 from their releases (`.github/actions/install-tamarin`),
+   runs `scripts/gen_lean.py --auto-sources`, and uploads `Bench/` (every model's generated module
+   and Tamarin's theories, with the harness and the shared part of the ports they import) as the
+   artifact `bench-modules`. It needs neither Lean nor Tamalean. Tamarin runs only here; the
+   later jobs download this artifact.
 3. **Build Tamalean and the harness** (`build`): checks out the `tamalean` submodule (public),
    installs elan, restores the build cache (keyed by the toolchain, the packages, the submodule's
    commit and the hand-written Lean files the build compiles), fetches Mathlib's build of the
    modules Tamalean imports with `lake exe cache get`, runs `lake build`, and saves the cache.
-4. **Quick models** (`quick`): runs the models listed in `models/quick-set.txt` with
-   `scripts/run_lean.py --quick --out quick-results` (600 s per lemma, 1200 s per model), then
+4. **Quick models** (`quick`): downloads `bench-modules`, runs the models listed in
+   `models/quick-set.txt` with `scripts/run_lean.py --quick --out quick-results` (600 s per
+   lemma, 1200 s per model), then
    `scripts/quick_set.py --check quick-results`, which fails, naming the model and the lemma,
    where a verdict of the committed results is lost: a lemma proved, an attack found, a model
    the reader accepted. Times are not compared. The results are the artifact `quick-results`.
@@ -260,18 +271,19 @@ Both scheduled workflows can also be started by hand, and run only in
 
 `nightly.yml`, at 04:00 Singapore and by hand, on `main`, in `verse-lab/tamalean-bench` only:
 
-1. **Build Tamalean and the harness** (`build`), as above.
-2. **Lean side** (`lean`), in four shards: fetches the models that may not be redistributed and
-   runs `scripts/run_lean.py` on its share, which generates the modules first and records in each
-   result the commit it was measured with, with 300 s per lemma and 900 s per model, and uploads
-   its results.
-3. **Summary** (`summary`): fetches the models that may not be redistributed, merges the shards,
-   runs `scripts/summarize.py`, and uploads `results/` as the artifact
-   `results-<Tamalean commit>` (the shards' are `tamalean-shard-<n>-<Tamalean commit>`). CI
-   commits nothing.
+1. **Build Tamalean and the harness** (`build`), and **Generated modules** (`modules`), as
+   above.
+2. **Lean side** (`lean`), in four shards: fetches the models that may not be redistributed,
+   downloads `bench-modules`, and runs `scripts/run_lean.py` on its share, which generates the
+   modules first and records in each result the commit it was measured with, with 300 s per
+   lemma and 900 s per model, and uploads its results.
+3. **Summary** (`summary`): fetches the models that may not be redistributed, downloads
+   `bench-modules`, merges the shards, runs `scripts/summarize.py`, and uploads `results/` as the
+   artifact `results-<Tamalean commit>` (the shards' are `tamalean-shard-<n>-<Tamalean commit>`).
+   CI commits nothing.
 
-Tamarin does not run in CI: its runs take hours to days, so the committed results under
-`results/tamarin/` stand for it. Tamalean's own CI never runs this benchmark.
+Tamarin's proofs do not run in CI: they take hours to days, so the committed results under
+`results/tamarin/` stand for them. Tamalean's own CI never runs this benchmark.
 
 ## License
 
