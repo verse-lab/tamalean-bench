@@ -49,6 +49,9 @@ jobs:
         uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.BENCH_PR_TOKEN }}
+          # the commit is `tamalean`'s too, not that of the account that started the run
+          author: tamalean <360122457+tamalean@users.noreply.github.com>
+          committer: tamalean <360122457+tamalean@users.noreply.github.com>
           branch: auto-update-submodules
           delete-branch: true
           labels: automated pr
