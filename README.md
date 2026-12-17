@@ -102,8 +102,7 @@ it to `Bench/diodon/ssm-agent/model/protocol-model.lean` (the example to replace
 generator changes):
 
 ```lean
-import Tamalean.Core
-import Tamalean.Theories
+import Tamalean
 import diodon.«ssm-agent».model.«protocol-model».marks
 import diodon.«ssm-agent».model.«protocol-model».oracle
 
@@ -121,7 +120,7 @@ set_option tamalean.timing "json"
 
 tamarin_theory_file "../../../../models/diodon/ssm-agent/model/protocol-model/protocol-model.spthy" restating_non_redundant [«agent_recv_transport_valid»]
 
-open Tamalean.Core.Refutation in
+open Tamalean.Engine.Refutation in
 /-- Each lemma ranked by the port of Tamarin's ranking for it, any other by Tamalean's default. -/
 instance : DefaultHeuristic «SSM».registry :=
   -- s with the model's [+] premises

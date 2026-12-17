@@ -17,8 +17,8 @@ later session's.
 
 namespace Bench.Guidance.«diodon/ssm-agent/model/protocol-model»
 
-open Tamalean.Spec Tamalean.Core Tamalean.Core.Refutation Tamalean.Core.Refutation.Checker
-  Tamalean.Core.Refutation.TamarinRanking Bench.Guidance
+open Tamalean.Spec Tamalean.Metatheory Tamalean.Engine Tamalean.Engine.Refutation
+  Tamalean.Engine.Refutation.Checker Tamalean.Engine.Refutation.TamarinRanking Bench.Guidance
 
 variable {Sig : GProtocolSignature} [Destructors Sig.toGTermSignature]
 

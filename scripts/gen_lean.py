@@ -6,8 +6,7 @@ lemmas with `certify_theory`, which proves a file's lemmas as `tamarin-prover --
 `[sources]` lemmas by induction, the table they refine, then the other lemmas in file order, by
 induction for `[use_induction]`, each with the lemmas Tamarin reuses):
 
-  import Tamalean.Core
-  import Tamalean.Theories
+  import Tamalean
   set_option tamalean.timing "json"
   tamarin_theory_file "../../models/<id>/<file>.spthy" restating_non_redundant [l, …]
   certify_theory «Theory» 1000
@@ -146,7 +145,7 @@ def ranking_instance(reg, lemmas):
         return []
     rows = [l for l in lemmas if l["ranked_by"]]
     width = max(len(l["name"]) for l in rows) + 4
-    out = ["open Tamalean.Core.Refutation in",
+    out = ["open Tamalean.Engine.Refutation in",
            "/-- Each lemma ranked by the port of Tamarin's ranking for it, any other by "
            "Tamalean's default. -/",
            f"instance : DefaultHeuristic {reg} :="]
@@ -176,7 +175,7 @@ def render(s, x, skip=(), reader_only=False):
     rel = os.path.relpath(info["file"], mod.parent)
     where = "models" if x["redistributable"] else "cache"
     left_out = list(dict.fromkeys(skip))
-    imports = ["Tamalean.Core", "Tamalean.Theories"] + \
+    imports = ["Tamalean"] + \
         (["Bench.Harness"] if left_out and thy and lemmas and not reader_only else []) + \
         list(dict.fromkeys(l["import"] for l in lemmas if l["import"] and not reader_only))
     gtext = ("Each lemma is ranked as Tamarin ranks it, by the instance below."
