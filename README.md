@@ -227,7 +227,7 @@ language (Python 2 for an oracle that is not Python 3 syntax). Each result lists
   set of models whose verdicts must not regress.
 - **Every day at 02:00 Singapore** (18:00 UTC), "Update submodules"
   (`.github/workflows/update-submodules.yml`) moves the `tamalean` submodule to `main` of
-  `verse-lab/tamalean`. Where the commit changed, it opens or updates the pull request
+  `verse-lab/tamalean`, with its toolchain and package pins (`scripts/sync_pins.py`). Where the commit changed, it opens or updates the pull request
   `auto-update-submodules` (with a link to Tamalean's changes), approves it, and turns on
   auto-merge, so that it is merged once the quick checks pass.
 - **At 04:00 Singapore** (20:00 UTC), "Nightly" (`.github/workflows/nightly.yml`) runs every
@@ -249,7 +249,8 @@ Both scheduled workflows can also be started by hand, and run only in
    installs elan, restores the build cache (keyed by the toolchain, the packages, the submodule's
    commit and the hand-written Lean files the build compiles), fetches Mathlib's build of the
    modules Tamalean imports with `lake exe cache get`, runs `lake build`, and saves the cache.
-4. **Quick models** (`quick`): runs the models listed in `models/quick-set.txt` with
+4. **Quick models** (`quick`), the required check: fails when a job before it failed (GitHub
+   counts a skipped required check as passed); otherwise runs the models listed in `models/quick-set.txt` with
    `scripts/run_lean.py --quick --out quick-results` (600 s per lemma, 1200 s per model), then
    `scripts/quick_set.py --check quick-results`, which fails, naming the model and the lemma,
    where a verdict of the committed results is lost: a lemma proved, an attack found, a model
