@@ -49,6 +49,9 @@ jobs:
         uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.BENCH_PR_TOKEN }}
+          # the nightly commit is `tamalean`'s; a run started by hand is authored by its starter
+          author: ${{ github.event_name == 'schedule' && 'tamalean <360122457+tamalean@users.noreply.github.com>' || format('{0} <{1}+{0}@users.noreply.github.com>', github.actor, github.actor_id) }}
+          committer: tamalean <360122457+tamalean@users.noreply.github.com>
           branch: auto-update-submodules
           delete-branch: true
           labels: automated pr
