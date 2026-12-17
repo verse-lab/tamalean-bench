@@ -24,8 +24,8 @@ def marks : List (String × Nat) :=
    ("Reader_RecvEncryptedSessionKeyVerifyResponse", 1)]   -- line 277
 
 /-- **Tamarin's smart ranking `s` with the model's `[+]` premises.** -/
-def smart {Sig : GProtocolSignature} (registry : GRuleRegistry Sig) [RegistryCarrier registry] :
-    Heuristic Sig :=
+def smart {Sig : GProtocolSignature} [Destructors Sig.toGTermSignature]
+    (registry : GRuleRegistry Sig) [RegistryCarrier registry] : Heuristic Sig :=
   smartMarked registry marks
 
 end Bench.Guidance.«diodon/ssm-agent/model/protocol-model»

@@ -15,7 +15,7 @@ namespace Bench.Guidance
 open Tamalean.Spec Tamalean.Core Tamalean.Core.Refutation Tamalean.Core.Refutation.Checker
   Tamalean.Core.Refutation.Search Tamalean.Core.Refutation.TamarinRanking
 
-variable {Sig : GProtocolSignature}
+variable {Sig : GProtocolSignature} [Destructors Sig.toGTermSignature]
 
 /-! ## Tamarin's `s` with the model's `[+]` premises -/
 
