@@ -231,7 +231,7 @@ def main():
     lines += ["## Skipped: " + guidance.SKIPPED, "",
               "Tamarin ranks some lemma of these models with guidance that Tamalean has no port "
               "of (an oracle, a tactic, a built-in ranking other than `s`, `[+]`/`[-]` marks "
-              "without `marks.lean`, or `--auto-sources`).  The Lean side "
+              "without `marks.lean`, or `--auto-sources` where Tamarin fails).  The Lean side "
               "skips the whole model, and the tables above leave it out, Tamarin's results "
               "included; Tamarin's results stay in `results/tamarin/`.", ""]
     rows = []
