@@ -179,6 +179,7 @@ directory. Each prints its options with `--help`.
 | `scripts/validate.py` | Checks the manifest, the copies under `models/` and every `SOURCE.txt` against each other. |
 | `scripts/refresh.py` | Brings the derived files up to date with the results (the proofs' counts, Tamarin's warnings, the Lean outcomes, every `SOURCE.txt`, `results/summary.md`) and validates them; run it before committing results. |
 | `scripts/curate_manifest.py` | Adds the id, the files with their sha256 and the Tamarin flags to new models of the manifest. |
+| `scripts/sync_pins.py` | Sets `lean-toolchain` and the packages' revisions in `lake-manifest.json` to those the `tamalean` submodule pins; `--check` only compares. |
 
 ### Running it
 
