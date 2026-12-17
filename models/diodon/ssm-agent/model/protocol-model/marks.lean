@@ -10,7 +10,7 @@ in Tamarin's ranking and are not listed.
 
 namespace Bench.Guidance.«diodon/ssm-agent/model/protocol-model»
 
-open Tamalean.Spec Tamalean.Core Tamalean.Core.Refutation Bench.Guidance
+open Tamalean.Spec Tamalean.Metatheory Tamalean.Engine Tamalean.Engine.Refutation Bench.Guidance
 
 /-- The marked premises: the rule and the premise's position (from 0), with the model's line. -/
 def marks : List (String × Nat) :=

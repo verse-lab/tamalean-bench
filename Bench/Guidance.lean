@@ -1,5 +1,4 @@
-import Tamalean.Core
-import Tamalean.Theories
+import Tamalean
 
 /-!
 # The ports of the models' guidance: the shared part
@@ -12,8 +11,9 @@ the choice of a ranking per lemma (`byLemma`), which the generated module `Bench
 
 namespace Bench.Guidance
 
-open Tamalean.Spec Tamalean.Core Tamalean.Core.Refutation Tamalean.Core.Refutation.Checker
-  Tamalean.Core.Refutation.Search Tamalean.Core.Refutation.TamarinRanking
+open Tamalean.Spec Tamalean.Metatheory Tamalean.Engine Tamalean.Engine.Refutation
+  Tamalean.Engine.Refutation.Checker Tamalean.Engine.Refutation.Search
+  Tamalean.Engine.Refutation.TamarinRanking
 
 variable {Sig : GProtocolSignature} [Destructors Sig.toGTermSignature]
 

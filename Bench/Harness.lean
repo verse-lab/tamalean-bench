@@ -1,5 +1,4 @@
-import Tamalean.Core
-import Tamalean.Theories
+import Tamalean
 
 /-!
 # The benchmark's harness
@@ -28,7 +27,7 @@ It offers its commands as "Try this", as `certify_theory` does.
 
 namespace Bench
 
-open Lean Elab Command Tamalean.Core.Frontend.Spthy
+open Lean Elab Command Tamalean.Engine.Frontend.Spthy
 
 /-- `bench_certify_theory NAME [fuel] except [l, …]` — `certify_theory NAME [fuel]` without
 proving the lemmas `l, …`: each is declared with `sorry` where a later command needs its theorem,
@@ -76,7 +75,7 @@ elab_rules : command
         { suggestion := .string ("\n".intercalate cmds.toList) }
       -- as `certify_theory`: each command in turn, an error logged and the next one run; under
       -- `tamalean.timing`, one after the other (`Elab.async` off)
-      let timed := match Tamalean.Timing.wanted (← getOptions) with
+      let timed := match Tamalean.Engine.Timing.wanted (← getOptions) with
         | .ok w => w.any
         | .error _ => false
       let info := SourceInfo.fromRef ref
