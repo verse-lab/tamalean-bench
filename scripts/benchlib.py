@@ -5,6 +5,7 @@ Every script runs with `python3 -I` from any directory; paths are resolved from 
 
 import hashlib
 import json
+import subprocess
 import os
 import re
 import tomllib
@@ -200,6 +201,27 @@ def id_to_filename(model_id):
 # --------------------------------------------------------------------------------------------
 # Results
 # --------------------------------------------------------------------------------------------
+
+def git_state(path, exclude=()):
+    """The commit of the git worktree at `path` (full sha) and whether it has changes, tracked or
+    untracked, outside the paths `exclude` (relative to `path`), as `{"commit", "dirty"}`."""
+    def git(*args):
+        return subprocess.run(["git", "-C", str(path), *args], capture_output=True,
+                              text=True).stdout
+    commit = git("rev-parse", "HEAD").strip() or None
+    spec = ["--", "."] + [f":(exclude){e}" for e in exclude]
+    return {"commit": commit, "dirty": bool(git("status", "--porcelain", *spec).strip())}
+
+
+def run_provenance():
+    """What a result records about the code it was measured with: the `tamalean` submodule's
+    commit and whether its worktree was dirty, and the benchmark's own commit and whether it was
+    dirty (results/ left out: a run writes there)."""
+    t = git_state(ROOT / "tamalean")
+    b = git_state(ROOT, exclude=("results",))
+    return {"tamalean_commit": t["commit"], "tamalean_dirty": t["dirty"],
+            "bench_commit": b["commit"], "bench_dirty": b["dirty"]}
+
 
 def results_path(tool, model_id):
     return RESULTS / tool / f"{model_id}.json"

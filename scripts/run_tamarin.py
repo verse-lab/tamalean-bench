@@ -352,6 +352,7 @@ def run_model(s, x, a, meta, cfg):
     result = {
         "id": mid, "tool": "tamarin", **guidance(s, x),
         "tamarin_version": meta["tamarin"], "maude_version": meta["maude"],
+        **{k: v for k, v in benchlib.run_provenance().items() if k.startswith("bench_")},
         "rts": " ".join(rts), "parallel_runs": a.jobs, "host": meta["host"],
         "date": dt.date.today().isoformat(),
         "flags": x.get("tamarin_args", []), "env": x.get("tamarin_env", {}),
