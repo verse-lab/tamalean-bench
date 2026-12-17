@@ -20,7 +20,7 @@ namespace Bench.Guidance.«diodon/ssm-agent/model/protocol-model»
 open Tamalean.Spec Tamalean.Core Tamalean.Core.Refutation Tamalean.Core.Refutation.Checker
   Tamalean.Core.Refutation.TamarinRanking Bench.Guidance
 
-variable {Sig : GProtocolSignature}
+variable {Sig : GProtocolSignature} [Destructors Sig.toGTermSignature]
 
 /-- Where the facts carry the names the lines use: the kind (`0` the agent's `~x`, `1` the
 client's `~y`, `2` a long-term key `~ltk`, `3` a KMS signing key `~SignKey`) and the argument. -/
