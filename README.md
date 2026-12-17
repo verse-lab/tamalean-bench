@@ -165,8 +165,8 @@ certify_theory «SSM» 1000
 `tamarin-prover` and Maude on `PATH` (with `cache/` fetched by `scripts/fetch_models.py`, for the
 models that may not be redistributed; without it, those are skipped with a note).
 `scripts/run_lean.py` runs it first, but without `--auto-sources`, which a fresh clone needs once.
-Every CI run also has them: the job "Generated modules" (`modules`, in
-`.github/workflows/bench.yml`) keeps `Bench/` as its artifact `bench-modules`.
+Every CI run also has them: the job "Generated modules" (`modules`, in both workflows) keeps
+`Bench/`, with Tamarin's theories, as its artifact `bench-modules`.
 
 ## The scripts
 
@@ -250,16 +250,19 @@ Both scheduled workflows can also be started by hand, and run only in
 
 1. **Manifest and SOURCE.txt files** (`validate`): `scripts/validate.py`, which needs neither
    Lean nor Tamalean.
-2. **Generated modules** (`modules`): fetches the models that may not be redistributed, runs
-   `scripts/gen_lean.py`, and uploads `Bench/` (every model's generated module, with the harness
-   and the shared part of the ports they import) as the artifact `bench-modules`. It needs
-   neither Lean nor Tamalean.
+2. **Generated modules** (`modules`): fetches the models that may not be redistributed,
+   installs Tamarin 1.12.0 and Maude 3.5.1 from their releases (`.github/actions/install-tamarin`),
+   runs `scripts/gen_lean.py --auto-sources`, and uploads `Bench/` (every model's generated module
+   and Tamarin's theories, with the harness and the shared part of the ports they import) as the
+   artifact `bench-modules`. It needs neither Lean nor Tamalean. Tamarin runs only here; the
+   later jobs download this artifact.
 3. **Build Tamalean and the harness** (`build`): checks out the `tamalean` submodule (public),
    installs elan, restores the build cache (keyed by the toolchain, the packages, the submodule's
    commit and the hand-written Lean files the build compiles), fetches Mathlib's build of the
    modules Tamalean imports with `lake exe cache get`, runs `lake build`, and saves the cache.
-4. **Quick models** (`quick`): runs the models listed in `models/quick-set.txt` with
-   `scripts/run_lean.py --quick --out quick-results` (600 s per lemma, 1200 s per model), then
+4. **Quick models** (`quick`): downloads `bench-modules`, runs the models listed in
+   `models/quick-set.txt` with `scripts/run_lean.py --quick --out quick-results` (600 s per
+   lemma, 1200 s per model), then
    `scripts/quick_set.py --check quick-results`, which fails, naming the model and the lemma,
    where a verdict of the committed results is lost: a lemma proved, an attack found, a model
    the reader accepted. Times are not compared. The results are the artifact `quick-results`.
@@ -268,18 +271,19 @@ Both scheduled workflows can also be started by hand, and run only in
 
 `nightly.yml`, at 04:00 Singapore and by hand, on `main`, in `verse-lab/tamalean-bench` only:
 
-1. **Build Tamalean and the harness** (`build`), as above.
-2. **Lean side** (`lean`), in four shards: fetches the models that may not be redistributed and
-   runs `scripts/run_lean.py` on its share, which generates the modules first and records in each
-   result the commit it was measured with, with 300 s per lemma and 900 s per model, and uploads
-   its results.
-3. **Summary** (`summary`): fetches the models that may not be redistributed, merges the shards,
-   runs `scripts/summarize.py`, and uploads `results/` as the artifact
-   `results-<Tamalean commit>` (the shards' are `tamalean-shard-<n>-<Tamalean commit>`). CI
-   commits nothing.
+1. **Build Tamalean and the harness** (`build`), and **Generated modules** (`modules`), as
+   above.
+2. **Lean side** (`lean`), in four shards: fetches the models that may not be redistributed,
+   downloads `bench-modules`, and runs `scripts/run_lean.py` on its share, which generates the
+   modules first and records in each result the commit it was measured with, with 300 s per
+   lemma and 900 s per model, and uploads its results.
+3. **Summary** (`summary`): fetches the models that may not be redistributed, downloads
+   `bench-modules`, merges the shards, runs `scripts/summarize.py`, and uploads `results/` as the
+   artifact `results-<Tamalean commit>` (the shards' are `tamalean-shard-<n>-<Tamalean commit>`).
+   CI commits nothing.
 
-Tamarin does not run in CI: its runs take hours to days, so the committed results under
-`results/tamarin/` stand for it. Tamalean's own CI never runs this benchmark.
+Tamarin's proofs do not run in CI: they take hours to days, so the committed results under
+`results/tamarin/` stand for them. Tamalean's own CI never runs this benchmark.
 
 ## License
 
